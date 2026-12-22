@@ -172,4 +172,8 @@ canvas {
   border-radius: 6px;
 }
 
+.how-it-works { margin-bottom: 16px; }
+.how-it-works p { margin: 0; }
+.footer { margin-top: 20px; color: var(--muted); font-size: 0.92rem; text-align: center; }
+
 .hidden { display: none; }
