@@ -1,4 +1,363 @@
+import './style.css';
+import { encode, decode } from '../core/codec';
+import { decodeText, EqFormatError } from '../core/format';
+import { exactPixelPercent, psnr } from '../core/metrics';
+import { drawRawImage, loadImage } from './image-io';
+import type { WorkerRequest, WorkerResponse } from './worker';
+import WorkerCtor from './worker?worker&inline';
+
+const MAX_TEXTAREA = 20000;
+const PREVIEW_CHARS = 2000;
+
+let nextId = 1;
+let worker: Worker | null = null;
+let workerBroken = false;
+const pending = new Map<number, { resolve: (v: WorkerResponse) => void; reject: (e: Error) => void }>();
+
+function getWorker(): Worker | null {
+  if (workerBroken) return null;
+  if (worker) return worker;
+  try {
+    worker = new WorkerCtor();
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const msg = event.data;
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      if (msg.ok) entry.resolve(msg);
+      else {
+        const err = new Error(msg.error);
+        err.name = msg.name;
+        entry.reject(err);
+      }
+    };
+    worker.onerror = () => {
+      workerBroken = true;
+      for (const [, entry] of pending) entry.reject(new Error('Worker failed'));
+      pending.clear();
+      worker = null;
+    };
+    return worker;
+  } catch {
+    workerBroken = true;
+    worker = null;
+    return null;
+  }
+}
+
+function runInWorker(request: WorkerRequest): Promise<WorkerResponse> {
+  const w = getWorker();
+  if (!w) return runOnMainThread(request);
+  return new Promise((resolve, reject) => {
+    pending.set(request.id, { resolve, reject });
+    w.postMessage(request);
+  });
+}
+
+async function runOnMainThread(request: WorkerRequest): Promise<WorkerResponse> {
+  try {
+    if (request.type === 'encode') {
+      const text =
+        request.mode === 'exact'
+          ? encode(request.image, { mode: 'exact' })
+          : encode(request.image, { mode: 'lossy', keepFraction: request.keepFraction });
+      return { id: request.id, ok: true, type: 'encode', text };
+    }
+    const decoded = decodeText(request.text);
+    const image = decode(request.text);
+    return { id: request.id, ok: true, type: 'decode', image, checksumOk: decoded.checksumOk };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const name = error instanceof Error ? error.name : 'Error';
+    return { id: request.id, ok: false, error: message, name };
+  }
+}
+
+async function run(request: Omit<WorkerRequest, 'id'>): Promise<WorkerResponse> {
+  const withId = { ...request, id: nextId++ } as WorkerRequest;
+  const result = await runInWorker(withId);
+  if (!result.ok) {
+    const err = new Error(result.error);
+    err.name = result.name;
+    throw err;
+  }
+  return result;
+}
+
+async function runEncode(image: import('../core/codec').RawImage, mode: 'exact' | 'lossy', keepFraction: number): Promise<string> {
+  const result = await run({ type: 'encode', image, mode, keepFraction } as Omit<WorkerRequest, 'id'>);
+  if (!result.ok || result.type !== 'encode') throw new Error('Unexpected worker response');
+  return result.text;
+}
+
+async function runDecode(text: string): Promise<{ image: import('../core/codec').RawImage; checksumOk: boolean }> {
+  const result = await run({ type: 'decode', text } as Omit<WorkerRequest, 'id'>);
+  if (!result.ok || result.type !== 'decode') throw new Error('Unexpected worker response');
+  return { image: result.image, checksumOk: result.checksumOk };
+}
+
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing #app');
 
-app.textContent = 'EqImage works';
+app.innerHTML = `
+  <h1>EqImage</h1>
+  <p class="lead">Turn a photo into an equation, and the equation back into a photo. Everything stays on this device.</p>
+  <div class="layout">
+    <section class="card" aria-labelledby="card-a-title">
+      <h2 id="card-a-title">Photo to equation</h2>
+
+      <div class="field">
+        <label for="photo-input">Photo</label>
+        <input id="photo-input" type="file" accept="image/*">
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="size-select">Size (longest side)</label>
+          <select id="size-select">
+            <option value="64">64 px</option>
+            <option value="128" selected>128 px</option>
+            <option value="256">256 px</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="color-select">Colour</label>
+          <select id="color-select">
+            <option value="color" selected>Colour</option>
+            <option value="grey">Grey</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mode-select">Mode</label>
+          <select id="mode-select">
+            <option value="exact" selected>Exact</option>
+            <option value="lossy">Lossy</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field hidden" id="keep-field">
+        <label for="keep-slider">Share of terms kept: <span id="keep-value">20</span>%</label>
+        <input id="keep-slider" type="range" min="1" max="100" value="20">
+      </div>
+
+      <div class="actions">
+        <button id="make-equation" class="primary" type="button">Make equation</button>
+        <button id="use-equation" type="button">Use this equation</button>
+      </div>
+
+      <p id="status-a" class="status" aria-live="polite"></p>
+
+      <div class="preview-wrap">
+        <p><strong>Resized picture preview</strong></p>
+        <canvas id="preview-canvas" width="1" height="1" aria-label="Resized picture preview"></canvas>
+      </div>
+
+      <ul class="stats" id="stats-a">
+        <li>Working size: <span id="stat-size">-</span></li>
+        <li>Characters: <span id="stat-chars">-</span></li>
+        <li>Verified exact: <span id="stat-exact">-</span></li>
+        <li>PSNR: <span id="stat-psnr">-</span></li>
+        <li>Exact pixels: <span id="stat-pixels">-</span></li>
+      </ul>
+
+      <p class="note">Exact means an exact copy of the resized picture, not of the original file.</p>
+    </section>
+
+    <section class="card" aria-labelledby="card-b-title">
+      <h2 id="card-b-title">Equation to photo</h2>
+
+      <div class="field">
+        <label for="equation-text">Equation text</label>
+        <textarea id="equation-text" spellcheck="false" placeholder="Paste an EQ1 equation here"></textarea>
+        <p id="text-note" class="note hidden"></p>
+      </div>
+
+      <div class="actions">
+        <button id="make-photo" class="primary" type="button">Make photo</button>
+        <button id="clear-equation" type="button">Clear</button>
+      </div>
+
+      <p id="status-b" class="status" aria-live="polite"></p>
+      <p id="checksum-warning" class="warning hidden">The equation text was changed or cut off.</p>
+
+      <div class="preview-wrap">
+        <p><strong>Photo from equation</strong></p>
+        <canvas id="result-canvas" width="1" height="1" aria-label="Photo made from equation"></canvas>
+      </div>
+    </section>
+  </div>
+`;
+
+const photoInput = document.getElementById('photo-input') as HTMLInputElement;
+const sizeSelect = document.getElementById('size-select') as HTMLSelectElement;
+const colorSelect = document.getElementById('color-select') as HTMLSelectElement;
+const modeSelect = document.getElementById('mode-select') as HTMLSelectElement;
+const keepField = document.getElementById('keep-field') as HTMLDivElement;
+const keepSlider = document.getElementById('keep-slider') as HTMLInputElement;
+const keepValue = document.getElementById('keep-value') as HTMLSpanElement;
+const makeEquationBtn = document.getElementById('make-equation') as HTMLButtonElement;
+const useEquationBtn = document.getElementById('use-equation') as HTMLButtonElement;
+const statusA = document.getElementById('status-a') as HTMLParagraphElement;
+const previewCanvas = document.getElementById('preview-canvas') as HTMLCanvasElement;
+const statSize = document.getElementById('stat-size') as HTMLSpanElement;
+const statChars = document.getElementById('stat-chars') as HTMLSpanElement;
+const statExact = document.getElementById('stat-exact') as HTMLSpanElement;
+const statPsnr = document.getElementById('stat-psnr') as HTMLSpanElement;
+const statPixels = document.getElementById('stat-pixels') as HTMLSpanElement;
+
+const equationText = document.getElementById('equation-text') as HTMLTextAreaElement;
+const textNote = document.getElementById('text-note') as HTMLParagraphElement;
+const makePhotoBtn = document.getElementById('make-photo') as HTMLButtonElement;
+const clearEquationBtn = document.getElementById('clear-equation') as HTMLButtonElement;
+const statusB = document.getElementById('status-b') as HTMLParagraphElement;
+const checksumWarning = document.getElementById('checksum-warning') as HTMLParagraphElement;
+const resultCanvas = document.getElementById('result-canvas') as HTMLCanvasElement;
+
+let fullEquationText = '';
+let previewMode = false; // textarea shows a truncated preview of fullEquationText
+
+function setStatus(el: HTMLElement, message: string, isError = false): void {
+  el.textContent = message;
+  el.classList.toggle('error', isError);
+}
+
+function setBusy(busy: boolean): void {
+  makeEquationBtn.disabled = busy;
+  makePhotoBtn.disabled = busy;
+  useEquationBtn.disabled = busy;
+  clearEquationBtn.disabled = busy;
+}
+
+function syncModeUi(): void {
+  keepField.classList.toggle('hidden', modeSelect.value !== 'lossy');
+}
+
+function readCurrentEquation(): string {
+  if (previewMode) return fullEquationText;
+  return equationText.value;
+}
+
+function setEquationText(text: string): void {
+  fullEquationText = text;
+  if (text.length > MAX_TEXTAREA) {
+    previewMode = true;
+    equationText.readOnly = true;
+    equationText.value = text.slice(0, PREVIEW_CHARS) + `\n... (${text.length - PREVIEW_CHARS} more characters)`;
+    textNote.textContent = `Full equation kept in memory (${text.length.toLocaleString()} characters). Clear to paste a different one.`;
+    textNote.classList.remove('hidden');
+  } else {
+    previewMode = false;
+    equationText.readOnly = false;
+    equationText.value = text;
+    textNote.textContent = '';
+    textNote.classList.add('hidden');
+  }
+}
+
+function clearEquation(): void {
+  fullEquationText = '';
+  previewMode = false;
+  equationText.readOnly = false;
+  equationText.value = '';
+  textNote.textContent = '';
+  textNote.classList.add('hidden');
+  checksumWarning.classList.add('hidden');
+  setStatus(statusB, '');
+}
+
+modeSelect.addEventListener('change', syncModeUi);
+keepSlider.addEventListener('input', () => {
+  keepValue.textContent = keepSlider.value;
+});
+
+equationText.addEventListener('input', () => {
+  if (!previewMode) {
+    // Keep huge pastes out of the textarea.
+    if (equationText.value.length > MAX_TEXTAREA) setEquationText(equationText.value);
+    else fullEquationText = equationText.value;
+  }
+});
+
+clearEquationBtn.addEventListener('click', clearEquation);
+
+makeEquationBtn.addEventListener('click', async () => {
+  const file = photoInput.files?.[0];
+  if (!file) {
+    setStatus(statusA, 'Choose a photo first.', true);
+    return;
+  }
+
+  setBusy(true);
+  setStatus(statusA, 'Working...');
+  try {
+    const maxSide = Number(sizeSelect.value);
+    const color = colorSelect.value as 'color' | 'grey';
+    const loaded = await loadImage(file, maxSide, color);
+    drawRawImage(previewCanvas, loaded.raw);
+    statSize.textContent = `${loaded.raw.w} × ${loaded.raw.h}, ${loaded.raw.channels === 1 ? 'grey' : 'colour'}`;
+
+    const mode = modeSelect.value as 'exact' | 'lossy';
+    const keepFraction = Number(keepSlider.value) / 100;
+    const text = await runEncode(loaded.raw, mode, keepFraction);
+
+    setEquationText(text);
+    statChars.textContent = text.length.toLocaleString();
+
+    if (mode === 'exact') {
+      statExact.textContent = 'yes';
+      statPsnr.textContent = '-';
+      statPixels.textContent = '-';
+      setStatus(statusA, 'Equation ready. Exact copy verified.');
+    } else {
+      const roundTrip = decode(text);
+      const qualityPsnr = psnr(loaded.raw.data, roundTrip.data);
+      const qualityPixels = exactPixelPercent(loaded.raw, roundTrip);
+      statExact.textContent = 'no';
+      statPsnr.textContent = Number.isFinite(qualityPsnr) ? `${qualityPsnr.toFixed(2)} dB` : '∞ (identical)';
+      statPixels.textContent = `${qualityPixels.toFixed(2)}%`;
+      setStatus(statusA, 'Equation ready (lossy).');
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(statusA, `Could not make equation: ${message}`, true);
+  } finally {
+    setBusy(false);
+  }
+});
+
+useEquationBtn.addEventListener('click', () => {
+  if (!fullEquationText) {
+    setStatus(statusA, 'Make an equation first.', true);
+    return;
+  }
+  setEquationText(fullEquationText);
+  setStatus(statusB, 'Equation copied into the box below. Press “Make photo”.');
+  checksumWarning.classList.add('hidden');
+});
+
+makePhotoBtn.addEventListener('click', async () => {
+  const text = readCurrentEquation().trim();
+  if (!text) {
+    setStatus(statusB, 'Paste or insert an equation first.', true);
+    return;
+  }
+
+  setBusy(true);
+  setStatus(statusB, 'Working...');
+  checksumWarning.classList.add('hidden');
+  try {
+    const result = await runDecode(text);
+    drawRawImage(resultCanvas, result.image);
+    checksumWarning.classList.toggle('hidden', result.checksumOk);
+    setStatus(statusB, result.checksumOk ? 'Photo ready.' : 'Photo ready, but the checksum did not match.');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const isFormat = error instanceof EqFormatError || (error instanceof Error && error.name === 'EqFormatError');
+    setStatus(statusB, isFormat ? `Equation error: ${message}` : `Could not make photo: ${message}`, true);
+  } finally {
+    setBusy(false);
+  }
+});
+
+syncModeUi();
