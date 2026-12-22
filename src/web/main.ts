@@ -104,6 +104,12 @@ if (!app) throw new Error('Missing #app');
 app.innerHTML = `
   <h1>EqImage</h1>
   <p class="lead">Turn a photo into an equation, and the equation back into a photo. Everything stays on this device.</p>
+
+  <section class="card how-it-works" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <p>EqImage resizes your photo on your device and turns its pixels into DCT cosine-wave terms, written as plain text (an EQ1 equation). In Exact mode it checks the result by decoding it back and only keeps an equation that rebuilds the same pixels. In Lossy mode it keeps fewer terms for shorter text, then rebuilds the photo from those terms.</p>
+  </section>
+
   <div class="layout">
     <section class="card" aria-labelledby="card-a-title">
       <h2 id="card-a-title">Photo to equation</h2>
@@ -197,6 +203,10 @@ app.innerHTML = `
       </div>
     </section>
   </div>
+
+  <footer class="footer">
+    <p>All processing happens on your device. Photos and equations never leave it.</p>
+  </footer>
 `;
 
 const photoInput = document.getElementById('photo-input') as HTMLInputElement;
