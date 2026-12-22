@@ -1,13 +1,15 @@
-import './style.css';
+﻿import './style.css';
 import { encode, decode } from '../core/codec';
 import { decodeText, EqFormatError } from '../core/format';
 import { exactPixelPercent, psnr } from '../core/metrics';
 import { drawRawImage, loadImage } from './image-io';
+import { equationFilename, getPlatform } from './platform';
 import type { WorkerRequest, WorkerResponse } from './worker';
 import WorkerCtor from './worker?worker&inline';
 
 const MAX_TEXTAREA = 20000;
 const PREVIEW_CHARS = 2000;
+const platform = getPlatform();
 
 let nextId = 1;
 let worker: Worker | null = null;
@@ -145,6 +147,10 @@ app.innerHTML = `
         <button id="make-equation" class="primary" type="button">Make equation</button>
         <button id="use-equation" type="button">Use this equation</button>
       </div>
+      <div class="actions">
+        <button id="copy-equation" type="button">Copy equation</button>
+        <button id="download-equation" type="button">Download equation (.txt)</button>
+      </div>
 
       <p id="status-a" class="status" aria-live="polite"></p>
 
@@ -176,6 +182,7 @@ app.innerHTML = `
       <div class="actions">
         <button id="make-photo" class="primary" type="button">Make photo</button>
         <button id="clear-equation" type="button">Clear</button>
+        <button id="load-equation" type="button">Load equation file</button>
       </div>
 
       <p id="status-b" class="status" aria-live="polite"></p>
@@ -184,6 +191,9 @@ app.innerHTML = `
       <div class="preview-wrap">
         <p><strong>Photo from equation</strong></p>
         <canvas id="result-canvas" width="1" height="1" aria-label="Photo made from equation"></canvas>
+        <div class="actions">
+          <button id="download-photo" type="button">Download photo (PNG)</button>
+        </div>
       </div>
     </section>
   </div>
@@ -198,6 +208,8 @@ const keepSlider = document.getElementById('keep-slider') as HTMLInputElement;
 const keepValue = document.getElementById('keep-value') as HTMLSpanElement;
 const makeEquationBtn = document.getElementById('make-equation') as HTMLButtonElement;
 const useEquationBtn = document.getElementById('use-equation') as HTMLButtonElement;
+const copyEquationBtn = document.getElementById('copy-equation') as HTMLButtonElement;
+const downloadEquationBtn = document.getElementById('download-equation') as HTMLButtonElement;
 const statusA = document.getElementById('status-a') as HTMLParagraphElement;
 const previewCanvas = document.getElementById('preview-canvas') as HTMLCanvasElement;
 const statSize = document.getElementById('stat-size') as HTMLSpanElement;
@@ -210,12 +222,15 @@ const equationText = document.getElementById('equation-text') as HTMLTextAreaEle
 const textNote = document.getElementById('text-note') as HTMLParagraphElement;
 const makePhotoBtn = document.getElementById('make-photo') as HTMLButtonElement;
 const clearEquationBtn = document.getElementById('clear-equation') as HTMLButtonElement;
+const loadEquationBtn = document.getElementById('load-equation') as HTMLButtonElement;
+const downloadPhotoBtn = document.getElementById('download-photo') as HTMLButtonElement;
 const statusB = document.getElementById('status-b') as HTMLParagraphElement;
 const checksumWarning = document.getElementById('checksum-warning') as HTMLParagraphElement;
 const resultCanvas = document.getElementById('result-canvas') as HTMLCanvasElement;
 
 let fullEquationText = '';
 let previewMode = false; // textarea shows a truncated preview of fullEquationText
+let lastDecodedSize: { w: number; h: number } | null = null;
 
 function setStatus(el: HTMLElement, message: string, isError = false): void {
   el.textContent = message;
@@ -223,10 +238,9 @@ function setStatus(el: HTMLElement, message: string, isError = false): void {
 }
 
 function setBusy(busy: boolean): void {
-  makeEquationBtn.disabled = busy;
-  makePhotoBtn.disabled = busy;
-  useEquationBtn.disabled = busy;
-  clearEquationBtn.disabled = busy;
+  for (const btn of [makeEquationBtn, makePhotoBtn, useEquationBtn, clearEquationBtn, copyEquationBtn, downloadEquationBtn, loadEquationBtn, downloadPhotoBtn]) {
+    btn.disabled = busy;
+  }
 }
 
 function syncModeUi(): void {
@@ -295,7 +309,7 @@ makeEquationBtn.addEventListener('click', async () => {
     const color = colorSelect.value as 'color' | 'grey';
     const loaded = await loadImage(file, maxSide, color);
     drawRawImage(previewCanvas, loaded.raw);
-    statSize.textContent = `${loaded.raw.w} × ${loaded.raw.h}, ${loaded.raw.channels === 1 ? 'grey' : 'colour'}`;
+    statSize.textContent = `${loaded.raw.w} x ${loaded.raw.h}, ${loaded.raw.channels === 1 ? 'grey' : 'colour'}`;
 
     const mode = modeSelect.value as 'exact' | 'lossy';
     const keepFraction = Number(keepSlider.value) / 100;
@@ -314,7 +328,7 @@ makeEquationBtn.addEventListener('click', async () => {
       const qualityPsnr = psnr(loaded.raw.data, roundTrip.data);
       const qualityPixels = exactPixelPercent(loaded.raw, roundTrip);
       statExact.textContent = 'no';
-      statPsnr.textContent = Number.isFinite(qualityPsnr) ? `${qualityPsnr.toFixed(2)} dB` : '∞ (identical)';
+      statPsnr.textContent = Number.isFinite(qualityPsnr) ? `${qualityPsnr.toFixed(2)} dB` : 'Inf (identical)';
       statPixels.textContent = `${qualityPixels.toFixed(2)}%`;
       setStatus(statusA, 'Equation ready (lossy).');
     }
@@ -332,8 +346,73 @@ useEquationBtn.addEventListener('click', () => {
     return;
   }
   setEquationText(fullEquationText);
-  setStatus(statusB, 'Equation copied into the box below. Press “Make photo”.');
+  setStatus(statusB, 'Equation copied into the box below. Press "Make photo".');
   checksumWarning.classList.add('hidden');
+});
+
+copyEquationBtn.addEventListener('click', async () => {
+  if (!fullEquationText) {
+    setStatus(statusA, 'Make an equation first.', true);
+    return;
+  }
+  try {
+    await platform.copyText(fullEquationText);
+    setStatus(statusA, 'Equation copied.');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(statusA, `Could not copy equation: ${message}`, true);
+  }
+});
+
+downloadEquationBtn.addEventListener('click', async () => {
+  if (!fullEquationText) {
+    setStatus(statusA, 'Make an equation first.', true);
+    return;
+  }
+  try {
+    const name = equationFilename(Number(sizeSelect.value), Number(sizeSelect.value), modeSelect.value as 'exact' | 'lossy');
+    // Use the real encoded size when we can parse it.
+    const header = fullEquationText.match(/^EQ1\s+(\d+)x(\d+)\s+[13]\s+\d+\s+(exact|lossy)\b/m);
+    const filename = header
+      ? equationFilename(Number(header[1]), Number(header[2]), header[4] as 'exact' | 'lossy')
+      : name;
+    await platform.saveText(filename, fullEquationText);
+    setStatus(statusA, `Equation downloaded as ${filename}.`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(statusA, `Could not download equation: ${message}`, true);
+  }
+});
+
+loadEquationBtn.addEventListener('click', async () => {
+  try {
+    const text = await platform.pickTextFile();
+    if (text === null) return; // user cancelled
+    setEquationText(text);
+    checksumWarning.classList.add('hidden');
+    setStatus(statusB, 'Equation file loaded. Press "Make photo".');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(statusB, `Could not load equation file: ${message}`, true);
+  }
+});
+
+downloadPhotoBtn.addEventListener('click', async () => {
+  if (resultCanvas.width <= 1 && resultCanvas.height <= 1 && !lastDecodedSize) {
+    setStatus(statusB, 'Make a photo first.', true);
+    return;
+  }
+  try {
+    const blob = await new Promise<Blob | null>((resolve) => resultCanvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Could not create PNG');
+    const size = lastDecodedSize ? `${lastDecodedSize.w}x${lastDecodedSize.h}` : `${resultCanvas.width}x${resultCanvas.height}`;
+    const filename = `eqimg-photo-${size}.png`;
+    await platform.savePng(filename, blob);
+    setStatus(statusB, `Photo downloaded as ${filename}.`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(statusB, `Could not download photo: ${message}`, true);
+  }
 });
 
 makePhotoBtn.addEventListener('click', async () => {
@@ -349,6 +428,7 @@ makePhotoBtn.addEventListener('click', async () => {
   try {
     const result = await runDecode(text);
     drawRawImage(resultCanvas, result.image);
+    lastDecodedSize = { w: result.image.w, h: result.image.h };
     checksumWarning.classList.toggle('hidden', result.checksumOk);
     setStatus(statusB, result.checksumOk ? 'Photo ready.' : 'Photo ready, but the checksum did not match.');
   } catch (error) {
