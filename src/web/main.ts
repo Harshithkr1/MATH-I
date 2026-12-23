@@ -1,4 +1,5 @@
 ﻿import './style.css';
+import { registerSW } from 'virtual:pwa-register';
 import { encode, decode } from '../core/codec';
 import { decodeText, EqFormatError } from '../core/format';
 import { exactPixelPercent, psnr } from '../core/metrics';
@@ -6,6 +7,11 @@ import { drawRawImage, loadImage } from './image-io';
 import { equationFilename, getPlatform } from './platform';
 import type { WorkerRequest, WorkerResponse } from './worker';
 import WorkerCtor from './worker?worker&inline';
+
+// Do not register the SW in Electron/Capacitor (file:, capacitor:, etc.).
+if (location.protocol === 'https:' || location.hostname === 'localhost') {
+  registerSW({ immediate: true });
+}
 
 const MAX_TEXTAREA = 20000;
 const PREVIEW_CHARS = 2000;

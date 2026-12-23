@@ -6,6 +6,9 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
+      // Register manually in src/web/main.ts so we only enable the SW on https/localhost
+      // (Electron/Capacitor use other schemes).
+      injectRegister: null,
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'EqImage',
@@ -32,3 +35,4 @@ export default defineConfig({
     environment: 'node',
   },
 });
+
