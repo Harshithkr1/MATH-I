@@ -1,24 +1,61 @@
 {
-    "name":  "math-i",
-    "private":  true,
-    "version":  "0.1.0",
-    "type":  "module",
-    "scripts":  {
-                    "dev":  "vite",
-                    "build":  "vite build",
-                    "preview":  "vite preview",
-                    "typecheck":  "tsc --noEmit \u0026\u0026 tsc --noEmit -p tsconfig.core.json",
-                    "test":  "vitest run",
-                    "test:watch":  "vitest",
-                    "electron:dev":  "vite build \u0026\u0026 electron ."
-                },
-    "devDependencies":  {
-                            "electron":  "^45.8.2",
-                            "electron-builder":  "^26.18.0",
-                            "typescript":  "^7.1.2",
-                            "vite":  "^8.4.5",
-                            "vite-plugin-pwa":  "^2.0.0",
-                            "vitest":  "^5.1.2"
-                        },
-    "main":  "electron/main.cjs"
+  "name": "math-i",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "electron:dev": "vite build && electron .",
+    "dist:win": "vite build && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "io.github.harshithkr1.eqimg",
+    "productName": "EqImage",
+    "files": [
+      "dist/**",
+      "electron/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "EqImage-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "EqImage-Portable-${version}.exe"
+    }
+  }
 }
