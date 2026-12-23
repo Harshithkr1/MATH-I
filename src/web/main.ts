@@ -7,6 +7,9 @@ import { drawRawImage, loadImage } from './image-io';
 import { equationFilename, getPlatform } from './platform';
 import type { WorkerRequest, WorkerResponse } from './worker';
 import WorkerCtor from './worker?worker&inline';
+import { applyTheme, readTheme, saveTheme, type ThemeName } from './theme';
+import { setupParallax } from './parallax';
+import { setupRain } from './rain';
 
 // Do not register the SW in Electron/Capacitor (file:, capacitor:, etc.).
 if (location.protocol === 'https:' || location.hostname === 'localhost') {
@@ -108,111 +111,130 @@ const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing #app');
 
 app.innerHTML = `
-  <h1>EqImage</h1>
-  <p class="lead">Turn a photo into an equation, and the equation back into a photo. Everything stays on this device.</p>
+  <div class="stage" id="stage">
+    <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+    <canvas id="rain-canvas" aria-hidden="true"></canvas>
 
-  <section class="card how-it-works" aria-labelledby="how-title">
-    <h2 id="how-title">How it works</h2>
-    <p>EqImage resizes your photo on your device and turns its pixels into DCT cosine-wave terms, written as plain text (an EQ1 equation). In Exact mode it checks the result by decoding it back and only keeps an equation that rebuilds the same pixels. In Lossy mode it keeps fewer terms for shorter text, then rebuilds the photo from those terms.</p>
-  </section>
-
-  <div class="layout">
-    <section class="card" aria-labelledby="card-a-title">
-      <h2 id="card-a-title">Photo to equation</h2>
-
-      <div class="field">
-        <label for="photo-input">Photo</label>
-        <input id="photo-input" type="file" accept="image/*">
-      </div>
-
-      <div class="row">
-        <div class="field">
-          <label for="size-select">Size (longest side)</label>
-          <select id="size-select">
-            <option value="64">64 px</option>
-            <option value="128" selected>128 px</option>
-            <option value="256">256 px</option>
-          </select>
+    <div class="scene">
+      <div class="topbar">
+        <div class="pill brand" aria-label="EqImage">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+            <path d="M2 12c2.5 0 2.5-6 5-6s2.5 12 5 12 2.5-6 5-6 2.5 3 5 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M2 18h20" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>
+          </svg>
+          <span class="brand-name">EqImage</span>
         </div>
-        <div class="field">
-          <label for="color-select">Colour</label>
-          <select id="color-select">
-            <option value="color" selected>Colour</option>
-            <option value="grey">Grey</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="mode-select">Mode</label>
-          <select id="mode-select">
+
+        <div class="pill" role="group" aria-label="Mode and effects">
+          <span class="pill-label">Mode</span>
+          <select id="mode-select" class="pill-select" aria-label="Mode">
             <option value="exact" selected>Exact</option>
             <option value="lossy">Lossy</option>
           </select>
+          <button id="rain-toggle" class="pill-btn" type="button" aria-pressed="false">Equation rain</button>
         </div>
       </div>
 
-      <div class="field hidden" id="keep-field">
-        <label for="keep-slider">Share of terms kept: <span id="keep-value">20</span>%</label>
-        <input id="keep-slider" type="range" min="1" max="100" value="20">
+      <div class="center">
+        <div class="photo-card" id="photo-card">
+          <div class="photo-frame">
+            <canvas id="preview-canvas" width="1" height="1" aria-label="Resized picture preview"></canvas>
+          </div>
+          <div class="photo-caption" id="photo-caption">Choose a photo to begin.</div>
+          <canvas id="result-canvas" width="1" height="1" class="hidden" aria-label="Photo made from equation"></canvas>
+        </div>
+
+        <section class="equation-panel" aria-labelledby="equation-panel-title">
+          <div class="panel-head">
+            <h2 class="panel-title" id="equation-panel-title">Equation</h2>
+            <div class="panel-meta"><span id="stat-chars">0</span> chars</div>
+          </div>
+
+          <label class="sr-only" for="equation-text">Equation text</label>
+          <textarea id="equation-text" class="equation-preview" spellcheck="false" placeholder="Paste an EQ1 equation here"></textarea>
+          <p id="text-note" class="panel-note hidden"></p>
+          <p id="checksum-warning" class="warning hidden">The equation text was changed or cut off.</p>
+          <p id="status-a" class="status-line" aria-live="polite"></p>
+          <p id="status-b" class="status-line" aria-live="polite"></p>
+
+          <div class="stats-row" aria-label="Details">
+            <span>Size: <b id="stat-size">-</b></span>
+            <span>Exact: <b id="stat-exact">-</b></span>
+            <span>PSNR: <b id="stat-psnr">-</b></span>
+            <span>Pixels: <b id="stat-pixels">-</b></span>
+          </div>
+
+          <div class="popover-actions" style="margin-top:12px">
+            <button id="use-equation" class="mini-btn" type="button">Use this equation</button>
+            <button id="clear-equation" class="mini-btn" type="button">Clear</button>
+            <button id="download-photo" class="mini-btn" type="button">Download photo</button>
+          </div>
+        </section>
       </div>
 
-      <div class="actions">
-        <button id="make-equation" class="primary" type="button">Make equation</button>
-        <button id="use-equation" type="button">Use this equation</button>
-      </div>
-      <div class="actions">
-        <button id="copy-equation" type="button">Copy equation</button>
-        <button id="download-equation" type="button">Download equation (.txt)</button>
-      </div>
+      <div class="bottombar">
+        <div class="pill theme-dots" role="group" aria-label="Theme">
+          <span class="pill-label">Theme</span>
+          <button class="dot" type="button" data-theme-dot="sunrise" aria-label="Sunrise theme" aria-pressed="true"></button>
+          <button class="dot" type="button" data-theme-dot="night" aria-label="Night theme" aria-pressed="false"></button>
+          <button class="dot" type="button" data-theme-dot="maple" aria-label="Maple theme" aria-pressed="false"></button>
+        </div>
 
-      <p id="status-a" class="status" aria-live="polite"></p>
+        <div class="settings-wrap">
+          <button id="settings-toggle" class="pill pill-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popover">Settings</button>
+          <div class="popover" id="settings-popover" role="dialog" aria-label="Settings" hidden>
+            <p class="popover-title">Settings</p>
 
-      <div class="preview-wrap">
-        <p><strong>Resized picture preview</strong></p>
-        <canvas id="preview-canvas" width="1" height="1" aria-label="Resized picture preview"></canvas>
-      </div>
+            <div class="field">
+              <label for="photo-input">Photo</label>
+              <input id="photo-input" type="file" accept="image/*">
+            </div>
 
-      <ul class="stats" id="stats-a">
-        <li>Working size: <span id="stat-size">-</span></li>
-        <li>Characters: <span id="stat-chars">-</span></li>
-        <li>Verified exact: <span id="stat-exact">-</span></li>
-        <li>PSNR: <span id="stat-psnr">-</span></li>
-        <li>Exact pixels: <span id="stat-pixels">-</span></li>
-      </ul>
+            <div class="field">
+              <label for="size-select">Size (longest side)</label>
+              <select id="size-select">
+                <option value="64">64 px</option>
+                <option value="128" selected>128 px</option>
+                <option value="256">256 px</option>
+              </select>
+            </div>
 
-      <p class="note">Exact means an exact copy of the resized picture, not of the original file.</p>
-    </section>
+            <div class="field">
+              <label for="color-select">Colour</label>
+              <select id="color-select">
+                <option value="color" selected>Colour</option>
+                <option value="grey">Grey</option>
+              </select>
+            </div>
 
-    <section class="card" aria-labelledby="card-b-title">
-      <h2 id="card-b-title">Equation to photo</h2>
+            <div class="field" id="keep-field">
+              <label for="keep-slider">Share of terms kept: <span id="keep-value">20</span>%</label>
+              <input id="keep-slider" type="range" min="1" max="100" value="20">
+            </div>
 
-      <div class="field">
-        <label for="equation-text">Equation text</label>
-        <textarea id="equation-text" spellcheck="false" placeholder="Paste an EQ1 equation here"></textarea>
-        <p id="text-note" class="note hidden"></p>
-      </div>
+            <div class="popover-actions">
+              <button id="copy-equation" class="mini-btn" type="button">Copy equation</button>
+              <button id="download-equation" class="mini-btn" type="button">Download equation</button>
+              <button id="load-equation" class="mini-btn" type="button">Load equation file</button>
+            </div>
 
-      <div class="actions">
-        <button id="make-photo" class="primary" type="button">Make photo</button>
-        <button id="clear-equation" type="button">Clear</button>
-        <button id="load-equation" type="button">Load equation file</button>
-      </div>
+            <p class="panel-note" style="margin-top:10px">All processing happens on your device.</p>
+          </div>
+        </div>
 
-      <p id="status-b" class="status" aria-live="polite"></p>
-      <p id="checksum-warning" class="warning hidden">The equation text was changed or cut off.</p>
-
-      <div class="preview-wrap">
-        <p><strong>Photo from equation</strong></p>
-        <canvas id="result-canvas" width="1" height="1" aria-label="Photo made from equation"></canvas>
-        <div class="actions">
-          <button id="download-photo" type="button">Download photo (PNG)</button>
+        <div class="pill" style="padding:4px;">
+          <button id="make-equation" class="action-btn" type="button">
+            Make equation
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="make-photo" class="action-btn hidden" type="button">
+            Make photo
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
         </div>
       </div>
-    </section>
+    </div>
   </div>
-
-  <footer class="footer">
-    <p>All processing happens on your device. Photos and equations never leave it.</p>
-  </footer>
 `;
 
 const photoInput = document.getElementById('photo-input') as HTMLInputElement;
@@ -244,9 +266,19 @@ const statusB = document.getElementById('status-b') as HTMLParagraphElement;
 const checksumWarning = document.getElementById('checksum-warning') as HTMLParagraphElement;
 const resultCanvas = document.getElementById('result-canvas') as HTMLCanvasElement;
 
+const stage = document.getElementById('stage') as HTMLDivElement;
+const backdrop = document.getElementById('backdrop') as HTMLDivElement;
+const photoCard = document.getElementById('photo-card') as HTMLDivElement;
+const photoCaption = document.getElementById('photo-caption') as HTMLDivElement;
+const rainCanvas = document.getElementById('rain-canvas') as HTMLCanvasElement;
+const rainToggle = document.getElementById('rain-toggle') as HTMLButtonElement;
+const settingsToggle = document.getElementById('settings-toggle') as HTMLButtonElement;
+const settingsPopover = document.getElementById('settings-popover') as HTMLDivElement;
+
 let fullEquationText = '';
 let previewMode = false; // textarea shows a truncated preview of fullEquationText
 let lastDecodedSize: { w: number; h: number } | null = null;
+let hasEquation = false;
 
 function setStatus(el: HTMLElement, message: string, isError = false): void {
   el.textContent = message;
@@ -283,6 +315,9 @@ function setEquationText(text: string): void {
     textNote.textContent = '';
     textNote.classList.add('hidden');
   }
+  statChars.textContent = text.length.toLocaleString();
+  hasEquation = text.trim().length > 0;
+  syncActionButton();
 }
 
 function clearEquation(): void {
@@ -294,6 +329,25 @@ function clearEquation(): void {
   textNote.classList.add('hidden');
   checksumWarning.classList.add('hidden');
   setStatus(statusB, '');
+  hasEquation = false;
+  statChars.textContent = '0';
+  syncActionButton();
+}
+
+function syncActionButton(): void {
+  // Keep both real buttons with stable ids/handlers; show the relevant one.
+  const showPhoto = hasEquation && document.activeElement !== makeEquationBtn;
+  makeEquationBtn.classList.toggle('hidden', showPhoto);
+  makePhotoBtn.classList.toggle('hidden', !showPhoto);
+}
+
+function showMakeEquation(): void {
+  makeEquationBtn.classList.remove('hidden');
+  makePhotoBtn.classList.add('hidden');
+}
+function showMakePhoto(): void {
+  makeEquationBtn.classList.add('hidden');
+  makePhotoBtn.classList.remove('hidden');
 }
 
 modeSelect.addEventListener('change', syncModeUi);
@@ -303,9 +357,13 @@ keepSlider.addEventListener('input', () => {
 
 equationText.addEventListener('input', () => {
   if (!previewMode) {
-    // Keep huge pastes out of the textarea.
     if (equationText.value.length > MAX_TEXTAREA) setEquationText(equationText.value);
-    else fullEquationText = equationText.value;
+    else {
+      fullEquationText = equationText.value;
+      statChars.textContent = fullEquationText.length.toLocaleString();
+      hasEquation = fullEquationText.trim().length > 0;
+      syncActionButton();
+    }
   }
 });
 
@@ -314,7 +372,8 @@ clearEquationBtn.addEventListener('click', clearEquation);
 makeEquationBtn.addEventListener('click', async () => {
   const file = photoInput.files?.[0];
   if (!file) {
-    setStatus(statusA, 'Choose a photo first.', true);
+    setStatus(statusA, 'Choose a photo first (open Settings).', true);
+    openSettings();
     return;
   }
 
@@ -325,6 +384,9 @@ makeEquationBtn.addEventListener('click', async () => {
     const color = colorSelect.value as 'color' | 'grey';
     const loaded = await loadImage(file, maxSide, color);
     drawRawImage(previewCanvas, loaded.raw);
+    // Use the loaded photo as blurred backdrop (object URL, no re-blur per frame).
+    setBackdropFromFile(file);
+    photoCaption.textContent = `${loaded.raw.w} x ${loaded.raw.h}, ${loaded.raw.channels === 1 ? 'grey' : 'colour'}`;
     statSize.textContent = `${loaded.raw.w} x ${loaded.raw.h}, ${loaded.raw.channels === 1 ? 'grey' : 'colour'}`;
 
     const mode = modeSelect.value as 'exact' | 'lossy';
@@ -332,7 +394,6 @@ makeEquationBtn.addEventListener('click', async () => {
     const text = await runEncode(loaded.raw, mode, keepFraction);
 
     setEquationText(text);
-    statChars.textContent = text.length.toLocaleString();
 
     if (mode === 'exact') {
       statExact.textContent = 'yes';
@@ -348,6 +409,7 @@ makeEquationBtn.addEventListener('click', async () => {
       statPixels.textContent = `${qualityPixels.toFixed(2)}%`;
       setStatus(statusA, 'Equation ready (lossy).');
     }
+    showMakePhoto();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     setStatus(statusA, `Could not make equation: ${message}`, true);
@@ -362,8 +424,9 @@ useEquationBtn.addEventListener('click', () => {
     return;
   }
   setEquationText(fullEquationText);
-  setStatus(statusB, 'Equation copied into the box below. Press "Make photo".');
+  setStatus(statusB, 'Equation ready below. Press "Make photo".');
   checksumWarning.classList.add('hidden');
+  showMakePhoto();
 });
 
 copyEquationBtn.addEventListener('click', async () => {
@@ -387,7 +450,6 @@ downloadEquationBtn.addEventListener('click', async () => {
   }
   try {
     const name = equationFilename(Number(sizeSelect.value), Number(sizeSelect.value), modeSelect.value as 'exact' | 'lossy');
-    // Use the real encoded size when we can parse it.
     const header = fullEquationText.match(/^EQ1\s+(\d+)x(\d+)\s+[13]\s+\d+\s+(exact|lossy)\b/m);
     const filename = header
       ? equationFilename(Number(header[1]), Number(header[2]), header[4] as 'exact' | 'lossy')
@@ -407,6 +469,7 @@ loadEquationBtn.addEventListener('click', async () => {
     setEquationText(text);
     checksumWarning.classList.add('hidden');
     setStatus(statusB, 'Equation file loaded. Press "Make photo".');
+    showMakePhoto();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     setStatus(statusB, `Could not load equation file: ${message}`, true);
@@ -434,7 +497,8 @@ downloadPhotoBtn.addEventListener('click', async () => {
 makePhotoBtn.addEventListener('click', async () => {
   const text = readCurrentEquation().trim();
   if (!text) {
-    setStatus(statusB, 'Paste or insert an equation first.', true);
+    setStatus(statusB, 'Paste or load an equation first.', true);
+    openSettings();
     return;
   }
 
@@ -444,9 +508,12 @@ makePhotoBtn.addEventListener('click', async () => {
   try {
     const result = await runDecode(text);
     drawRawImage(resultCanvas, result.image);
+    drawRawImage(previewCanvas, result.image); // show result in the main card
     lastDecodedSize = { w: result.image.w, h: result.image.h };
+    photoCaption.textContent = `Photo from equation (${result.image.w} x ${result.image.h})`;
     checksumWarning.classList.toggle('hidden', result.checksumOk);
     setStatus(statusB, result.checksumOk ? 'Photo ready.' : 'Photo ready, but the checksum did not match.');
+    showMakeEquation();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const isFormat = error instanceof EqFormatError || (error instanceof Error && error.name === 'EqFormatError');
@@ -455,5 +522,74 @@ makePhotoBtn.addEventListener('click', async () => {
     setBusy(false);
   }
 });
+
+// --- backdrop ---
+let backdropUrl: string | null = null;
+function setBackdropFromFile(file: File): void {
+  if (backdropUrl) URL.revokeObjectURL(backdropUrl);
+  backdropUrl = URL.createObjectURL(file);
+  backdrop.style.backgroundImage = `url("${backdropUrl}")`;
+  stage.classList.add('has-photo');
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  backdrop.classList.toggle('anim', !reduce);
+}
+
+// --- theme ---
+const themeDots = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-theme-dot]'));
+function setTheme(theme: ThemeName): void {
+  applyTheme(document.documentElement, theme);
+  saveTheme(theme);
+  for (const dot of themeDots) dot.setAttribute('aria-pressed', String(dot.dataset.themeDot === theme));
+}
+for (const dot of themeDots) {
+  dot.addEventListener('click', () => {
+    const t = dot.dataset.themeDot as ThemeName;
+    if (t === 'sunrise' || t === 'night' || t === 'maple') setTheme(t);
+  });
+}
+setTheme(readTheme());
+
+// --- settings popover ---
+function openSettings(): void {
+  settingsPopover.hidden = false;
+  settingsToggle.setAttribute('aria-expanded', 'true');
+}
+function closeSettings(): void {
+  settingsPopover.hidden = true;
+  settingsToggle.setAttribute('aria-expanded', 'false');
+}
+settingsToggle.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (settingsPopover.hidden) openSettings(); else closeSettings();
+});
+document.addEventListener('click', (e) => {
+  if (settingsPopover.hidden) return;
+  const t = e.target as Node;
+  if (!settingsPopover.contains(t) && t !== settingsToggle) closeSettings();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !settingsPopover.hidden) {
+    closeSettings();
+    settingsToggle.focus();
+  }
+});
+
+// --- rain ---
+const rain = setupRain(rainCanvas);
+let rainOn = false;
+function setRain(on: boolean): void {
+  const small = window.matchMedia('(max-width: 600px)').matches;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  rainOn = on && !small && !reduce;
+  rainToggle.setAttribute('aria-pressed', String(rainOn));
+  rain.setEnabled(rainOn);
+}
+rainToggle.addEventListener('click', () => setRain(!rainOn));
+// default off on narrow screens / reduced motion
+setRain(false);
+window.matchMedia('(max-width: 600px)').addEventListener('change', () => { if (rainOn) setRain(rainOn); });
+
+// --- parallax ---
+setupParallax(stage, photoCard, backdrop);
 
 syncModeUi();
