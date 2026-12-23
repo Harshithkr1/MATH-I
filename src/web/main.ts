@@ -1,4 +1,8 @@
-﻿import './style.css';
+﻿import '@fontsource/lexend-zetta/latin-200.css';
+import '@fontsource/lexend-zetta/latin-300.css';
+import './inter-latin.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
+import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { encode, decode } from '../core/codec';
 import { decodeText, EqFormatError } from '../core/format';
@@ -177,7 +181,7 @@ app.innerHTML = `
           <span class="pill-label">Theme</span>
           <button class="dot" type="button" data-theme-dot="sunrise" aria-label="Sunrise theme" aria-pressed="true"></button>
           <button class="dot" type="button" data-theme-dot="night" aria-label="Night theme" aria-pressed="false"></button>
-          <button class="dot" type="button" data-theme-dot="maple" aria-label="Maple theme" aria-pressed="false"></button>
+          <button class="dot" type="button" data-theme-dot="afternoon" aria-label="Afternoon theme" aria-pressed="false"></button>
         </div>
 
         <div class="settings-wrap">
@@ -544,7 +548,7 @@ function setTheme(theme: ThemeName): void {
 for (const dot of themeDots) {
   dot.addEventListener('click', () => {
     const t = dot.dataset.themeDot as ThemeName;
-    if (t === 'sunrise' || t === 'night' || t === 'maple') setTheme(t);
+    if (t === 'sunrise' || t === 'afternoon' || t === 'night') setTheme(t);
   });
 }
 setTheme(readTheme());
