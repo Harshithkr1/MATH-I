@@ -67,7 +67,7 @@ function branch(id, side) {
 }
 
 export function mountStage(root, opts = {}) {
-  const o = Object.assign({ characterUrl: null, expressions: {}, wordmark: 'EQIMAGE', time: 'sunrise', weather: 'rain', life: true, onTime: null, vrmUrl: null, portraits: {}, shape: null }, opts);
+  const o = Object.assign({ characterUrl: null, expressions: {}, wordmark: 'EQIMAGE', time: 'sunrise', weather: 'rain', life: true, onTime: null, vrmUrl: null, portraits: {}, shape: null, perform: null }, opts);
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   const fine = window.matchMedia('(pointer: fine)');
   const R = (a, b) => a + Math.random() * (b - a);
@@ -82,6 +82,7 @@ export function mountStage(root, opts = {}) {
       <b class="gn n1"></b><b class="gn n2"></b><b class="gn n3"></b><b class="gn n4"></b></div>
     <div class="st-word" aria-hidden="true">${o.wordmark}</div>
     <div class="st-dim"></div>
+    ${o.perform ? '<div class="st-perf" aria-hidden="true"><div class="st-perf-in"></div></div>' : ''}
     <canvas class="st-fx-back" aria-hidden="true"></canvas>
     <div class="st-char-wrap">
       <i class="st-cone"></i>
@@ -100,6 +101,7 @@ export function mountStage(root, opts = {}) {
     <canvas class="st-fx" aria-hidden="true"></canvas>
     <div class="st-vig"></div>`;
   root.dataset.scene = o.weather;
+  if (o.perform) root.classList.add('st-pfm');
 
   const wrap = root.querySelector('.st-char-wrap');
   const body = root.querySelector('.st-body');
@@ -142,12 +144,6 @@ export function mountStage(root, opts = {}) {
     probe.addEventListener('load', () => { charEl.src = o.characterUrl; root.classList.add('has-char'); });
   }
   let vrmC = null, vrmAcc = 0, lastSide = 1;
-  if (o.vrmUrl && svgEl) {
-    fetch(o.vrmUrl, { method: 'HEAD' }).then((r) => { if (!r.ok) throw new Error('no model'); return import('./vrm-character.js'); })
-      .then((m) => m.createVrmCharacter(body, o.vrmUrl))
-      .then((c) => { vrmC = c; root.classList.add('st-vrm'); c.setLight(time, weather); if (mood) c.setMood(mood, lastSide); })
-      .catch(() => { /* keep the built-in character */ });
-  }
   const exprReady = {};
   Object.entries(o.expressions || {}).forEach(([name, url]) => { const im = new Image(); im.onload = () => { exprReady[name] = url; }; im.src = url; });
 
@@ -345,6 +341,7 @@ export function mountStage(root, opts = {}) {
 
   /* ---------- emotion particles ---------- */
   function emit(type, x, y, n, extra) {
+    if (pfOn()) return;      /* her video already has its own effects */
     for (let i = 0; i < n; i++) {
       const base = { type, x: x + R(-14, 14), y: y + R(-10, 10), age: 0, rot: R(-.4, .4), vr: R(-1, 1) };
       if (type === 'heart') parts.push(Object.assign(base, { vx: R(-34, 34), vy: R(-150, -70), life: R(1.5, 2.3), s: R(9, 19), c: ['255,105,150', '255,140,175', '255,70,120'][(Math.random() * 3) | 0] }));
@@ -392,7 +389,72 @@ export function mountStage(root, opts = {}) {
   let hover = false, dragTx = 0, dragTilt = 0, shakeT = 0;
   let mood = null, moodT = 0, holding = false, lastAct = performance.now();
 
-  function headPoint() { const r = body.getBoundingClientRect(); if (vrmC) { const q = vrmC.headUV(); return { x: r.left + r.width * q.u, y: r.top + r.height * q.v }; } return { x: r.left + r.width * HP.u, y: r.top + r.height * HP.v }; }
+  /* ---------- perform: she acts in YOUR video clips (idle, story, smile, surprised, angry, shy, wink, cheer) ---------- */
+  const PF_NAMES = ['idle', 'story', 'smile', 'surprised', 'angry', 'shy', 'wink', 'cheer'];
+  const PF_MOOD = { smile: 'happy', wink: 'happy', cheer: 'happy', surprised: 'surprised', angry: 'annoyed', shy: 'shy' };
+  const PF_STORY = [[0, 'numb'], [1.3, 'happy'], [2, 'surprised'], [3.4, 'annoyed'], [4.6, 'shy'], [6.1, 'happy']];   /* mood label along the 'story' clip */
+  const pfEl = root.querySelector('.st-perf'), pfIn = pfEl && pfEl.firstElementChild;
+  const pf = pfEl ? { v: {}, cur: '', hold: true, on: false, micro: R(3, 5), base: ((typeof o.perform === 'string' ? o.perform : o.perform.base) || '').replace(/\/*$/, '/') } : null;
+  const pfOn = () => !!(pf && pf.on);
+  const isStory = (n) => n === 'story' || n === 'story2';
+  if (pf) {
+    const mk = (key, file) => {
+      const v = document.createElement('video');
+      v.muted = true; v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true; v.dataset.n = key;
+      v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.src = pf.base + file + '.mp4';
+      v.addEventListener('ended', () => { if (pf.cur === key) pfRest(); });
+      pfIn.appendChild(v); pf.v[key] = v; return v;
+    };
+    PF_NAMES.forEach((n) => mk(n, n)); mk('story2', 'story');
+    const first = pf.v.idle;
+    const good = () => { if (pf.on) return; pf.on = true; root.classList.remove('st-perf-fail'); root.classList.add('st-perf-on', 'has-char'); pfPlay('idle', true); };
+    const bad = () => { if (!pf.on) root.classList.add('st-perf-fail'); };
+    first.addEventListener('loadeddata', good); first.addEventListener('error', bad); setTimeout(bad, 6000);
+    if (first.readyState >= 2) good();
+  }
+  function pfPlay(n, hold) {
+    if (!pfOn()) return;
+    if (n === pf.cur && isStory(n)) n = n === 'story' ? 'story2' : 'story';   /* a second copy lets a replay cross-fade instead of jumping */
+    const v = pf.v[n]; if (!v) return;
+    const prev = pf.v[pf.cur];
+    pf.cur = n; pf.hold = !!hold;
+    if (v.currentTime > .05) { try { v.currentTime = 0; } catch (e) { /* ignore */ } }
+    const go = !hold && !reduce.matches && active && !hidden;
+    if (go) { const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause();
+    Object.keys(pf.v).forEach((k) => { if (pf.v[k] !== v) pf.v[k].classList.remove('on'); });
+    v.classList.add('on');
+    if (prev && prev !== v) setTimeout(() => { if (pf.cur !== prev.dataset.n) { prev.pause(); try { prev.currentTime = 0; } catch (e) { /* ignore */ } } }, 360);
+    if (PF_MOOD[n] && go) setMood(PF_MOOD[n], (v.duration || 1.6) + .2);
+  }
+  function pfRest() {
+    if (activity !== 'working') clearMood();
+    if (activity === 'working') pfPlay('story');
+    else if (pf.cur === 'idle') { const v = pf.v.idle; v.pause(); try { v.currentTime = 0; } catch (e) { /* ignore */ } pf.hold = true; }
+    else pfPlay('idle', true);
+  }
+  /* video frame (16:9) -> screen, and back, with object-fit: cover */
+  function pfRect() {
+    const r = pfIn.getBoundingClientRect(), s = Math.max(r.width / 1280, r.height / 720), dw = 1280 * s, dh = 720 * s;
+    return { x: r.left + (r.width - dw) / 2, y: r.top + (r.height - dh) / 2, w: dw, h: dh, box: r };
+  }
+  function pfHit(cx, cy) {
+    const f = pfRect(), b = f.box;
+    if (cx < b.left || cx > b.right || cy < b.top || cy > b.bottom) return null;
+    const u = (cx - f.x) / f.w, v = (cy - f.y) / f.h;
+    if (((u - .5) / .12) ** 2 + ((v - .34) / .23) ** 2 < 1) return { u, v, region: 'head' };
+    if (v >= .62 && u > .26 && u < .78) return { u, v, region: 'body' };
+    if (((u - .52) / .29) ** 2 + ((v - .45) / .56) ** 2 < 1) return { u, v, region: 'hair' };
+    return null;
+  }
+  function pfPoint(u, v) { const f = pfRect(); return { x: f.x + f.w * u, y: f.y + f.h * v }; }
+  function pfTouch(region, angry) {
+    if (!pfOn() || pf.cur === 'cheer' || pf.cur === 'angry') return;
+    if (!angry && PF_MOOD[pf.cur]) return;      /* let a reaction finish first */
+    pfPlay(angry ? 'angry' : region === 'hold' ? 'wink' : region === 'head' ? 'surprised' : region === 'body' ? 'shy' : 'smile');
+    pulse();
+  }
+
+  function headPoint() { if (pfOn()) return pfPoint(.5, .34); const r = body.getBoundingClientRect(); if (vrmC) { const q = vrmC.headUV(); return { x: r.left + r.width * q.u, y: r.top + r.height * q.v }; } return { x: r.left + r.width * HP.u, y: r.top + r.height * HP.v }; }
   function setMood(name, dur) {
     if (!name) return clearMood();
     const m = MOODS[name]; if (!m) return;
@@ -411,6 +473,7 @@ export function mountStage(root, opts = {}) {
   const regionOf = (u, v) => { const e = ((u - HEAD.cx) / HEAD.rx) ** 2 + ((v - HEAD.cy) / HEAD.ry) ** 2; return e < 1 ? 'head' : v < HAIR_V ? 'hair' : 'body'; };
 
   function hit(cx, cy) {
+    if (pfOn()) return pfHit(cx, cy);
     if (vrmC) return vrmC.hit(cx, cy);
     const r = body.getBoundingClientRect();
     if (!r.width || cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
@@ -422,6 +485,7 @@ export function mountStage(root, opts = {}) {
   function poke(h, x, y) {
     const now = performance.now(); pokes = pokes.filter((t) => now - t < 2200); pokes.push(now);
     const side = h.u < (vrmC ? .5 : HEAD.cx) ? 1 : -1, hp = headPoint(); lastSide = side;
+    if (pfOn()) { pfTouch(h.region, pokes.length >= 4); if (pokes.length >= 4) pokes = []; return; }
     if (pokes.length >= 4) { shakeT = .9; S.sy.v += 1.4; windKick = 1.1; emit('anger', hp.x + 20, hp.y + 20, 2); pulse(); setMood('annoyed'); return; }
     const region = h.region || regionOf(h.u, h.v);
     if (vrmC) { if (region === 'head') vrmC.kick(-2.4, 0, side * 1.4); else if (region === 'hair') vrmC.kick(0, side * 2.2, side * 2); else vrmC.kick(1.4, side * 1.6, 0); }
@@ -435,13 +499,13 @@ export function mountStage(root, opts = {}) {
     const h = hit(e.clientX, e.clientY); if (!h) return;
     wake(); hideHint();
     down = { x: e.clientX, y: e.clientY, h, drag: false, held: false };
-    down.timer = setTimeout(() => { if (down && !down.drag) { down.held = true; holding = true; setMood('happy', 99); } }, 600);
+    down.timer = setTimeout(() => { if (down && !down.drag) { down.held = true; if (pfOn()) pfTouch('hold', false); else { holding = true; setMood('happy', 99); } } }, 600);
   };
   const onMove = (e) => {
     if (fine.matches) { tpx = e.clientX / window.innerWidth - .5; tpy = e.clientY / window.innerHeight - .5; lastMove = performance.now(); }
     if (!down) { if (fine.matches) { const hh = !!hit(e.clientX, e.clientY); if (hh !== hover) { hover = hh; document.documentElement.classList.toggle('st-hot', hh); } } return; }
     const dx = e.clientX - down.x;
-    if (!down.drag && Math.hypot(dx, e.clientY - down.y) > 10) { down.drag = true; clearTimeout(down.timer); holding = false; setMood('happy', 1.4); }
+    if (!down.drag && Math.hypot(dx, e.clientY - down.y) > 10) { down.drag = true; clearTimeout(down.timer); holding = false; if (pfOn()) pfTouch('hair', false); else setMood('happy', 1.4); }
     if (down.drag) { dragTx = clamp(dx * .09, -30, 30); dragTilt = clamp(dx * .025, -5, 5); moodT = Math.max(moodT, .6); }
   };
   const onUp = (e) => {
@@ -466,7 +530,9 @@ export function mountStage(root, opts = {}) {
     setMood(name, 2.3);
   }
   function setActivity(a) {
-    wake(); activity = a; const hp = headPoint();
+    wake(); activity = a;
+    if (pfOn()) { if (a === 'working') { hideHint(); pfPlay('story'); } else if (a === 'done') pfPlay('cheer'); else if (a === 'error') pfPlay('angry'); else pfPlay('idle', true); return; }
+    const hp = headPoint();
     if (a === 'working') { order = shuffle(['numb', 'happy', 'annoyed', 'surprised', 'shy']); nextMoodT = .3; roamT = 0; hideHint(); }
     else if (a === 'done') { roamTarget = 0; setMood('happy', 3.4); S.ty.v -= 160; S.sy.v += 2.4; emit('spark', hp.x, hp.y, 16); emit('heart', hp.x, hp.y + 30, 6); pulse(); }
     else if (a === 'error') { roamTarget = 0; setMood('annoyed', 3.2); shakeT = 1.3; S.sy.v += 1.4; emit('anger', hp.x + 20, hp.y + 20, 3); pulse(); }
@@ -486,15 +552,16 @@ export function mountStage(root, opts = {}) {
     if (holding && (emitT -= dt) <= 0) { emitT = .16; const hp = headPoint(); emit('spark', hp.x, hp.y + 20, 2); }
     if (activity === 'working' && !reduce.matches) {
       lastAct = performance.now();
-      if ((nextMoodT -= dt) <= 0) { nextMoodT = R(2.8, 3.9); const m = order.shift(); order.push(m); react(m); }
-      if ((roamT -= dt) <= 0) { roamT = R(2.4, 3.8); const rng = Math.min(body.offsetWidth * .5, window.innerWidth * .32); roamTarget = -R(0, 1) * rng; }
+      if (pfOn()) { /* the story clip plays; follow it with the mood label */ }
+      else if ((nextMoodT -= dt) <= 0) { nextMoodT = R(2.8, 3.9); const m = order.shift(); order.push(m); react(m); }
+      if (!pfOn() && (roamT -= dt) <= 0) { roamT = R(2.4, 3.8); const rng = Math.min(body.offsetWidth * .5, window.innerWidth * .32); roamTarget = -R(0, 1) * rng; }
     }
-    if (!mood && performance.now() - lastAct > 35000) setMood('sleepy');
+    if (!mood && !pfOn() && performance.now() - lastAct > 35000) setMood('sleepy');
     const prevRoam = roamX; roamX += (roamTarget - roamX) * Math.min(1, dt * 1.2); root.style.setProperty('--roam', roamX.toFixed(1) + 'px');
     walk = Math.min(1, Math.abs(roamX - prevRoam) / Math.max(dt, .001) / 60);
     if (mood === 'sleepy' && (zT -= dt) <= 0) { zT = 1.5; const hp = headPoint(); emit('zzz', hp.x + 30, hp.y, 1); }
     /* spring targets */
-    const sl = mood === 'sleepy', L = life ? 1 : 0, br = Math.sin(t * (sl ? 1 : 1.6)) * (sl ? .01 : .004) * L;
+    const sl = mood === 'sleepy', L = life && !pfOn() ? 1 : 0, br = Math.sin(t * (sl ? 1 : 1.6)) * (sl ? .01 : .004) * L;
     shakeT = Math.max(0, shakeT - dt);
     if (life && (sighT -= dt) <= 0) { sighT = R(7, 12); S.sy.v += .2; S.ty.v -= 16; }
     S.ty.t = -Math.sin(t * 1.1) * 5 * L + (hover ? -5 : 0) + (sl ? 6 : 0);
@@ -505,6 +572,11 @@ export function mountStage(root, opts = {}) {
     if (walk > .02) { S.ty.t -= Math.abs(Math.sin(t * 7)) * 9 * walk; S.rz.t += Math.sin(t * 3.5) * 1.6 * walk + clamp((roamTarget - roamX) * .01, -4, 4); }
     for (const k in S) step(S[k], dt);
     body.style.transform = `perspective(900px) translate3d(${S.tx.x.toFixed(2)}px,${S.ty.x.toFixed(2)}px,0) rotate(${S.rz.x.toFixed(3)}deg) rotateX(${S.rx.x.toFixed(3)}deg) rotateY(${S.ry.x.toFixed(3)}deg) scale(${S.sx.x.toFixed(4)},${S.sy.x.toFixed(4)})`;
+    if (pfOn()) {
+      pfIn.style.transform = `translate3d(${(S.tx.x * 1.4).toFixed(2)}px,${S.ty.x.toFixed(2)}px,0) rotate(${(S.rz.x * .35).toFixed(3)}deg) scale(${S.sx.x.toFixed(4)},${S.sy.x.toFixed(4)})`;
+      if (pf.cur === 'idle' && pf.hold && !down && !mood && (pf.micro -= dt) <= 0) { pf.micro = R(3.5, 7); pfPlay(Math.random() < .6 ? 'idle' : 'smile', false); }
+      if (isStory(pf.cur) && !pf.hold) { const ct = pf.v[pf.cur].currentTime; let m = PF_STORY[0][1]; for (const e of PF_STORY) if (ct >= e[0]) m = e[1]; if (mood !== m) setMood(m, 1.6); else moodT = Math.max(moodT, .6); }
+    }
     /* face: eyes follow the pointer, glance around when left alone, look up at fireworks */
     lookUp = Math.max(0, lookUp - dt * .9);
     if (life && performance.now() - lastMove > 3000 && performance.now() - lastAct > 2500 && (glT -= dt) <= 0) { glT = R(2.4, 5.5); gtx = [-.9, -.5, 0, .5, .9][(Math.random() * 5) | 0]; gty = R(-.35, .35); }
@@ -530,6 +602,7 @@ export function mountStage(root, opts = {}) {
     const should = active && !hidden && !reduce.matches;
     if (should && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
     else if (!should && raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (pfOn()) { const v = pf.v[pf.cur]; if (v) { if (!should || pf.hold) v.pause(); else { const p = v.play(); if (p && p.catch) p.catch(() => {}); } } }
   }
   const onVis = () => { hidden = document.hidden; update(); };
   const onResize = () => resize();
@@ -556,10 +629,10 @@ export function mountStage(root, opts = {}) {
     setMood(name, dur) { wake(); setMood(name, dur); },
     setActivity(a) { setActivity(a); },
     destroy() {
-      cancelAnimationFrame(raf); raf = 0; if (vrmC) vrmC.dispose();
+      cancelAnimationFrame(raf); raf = 0; if (vrmC) vrmC.dispose(); if (pf) Object.values(pf.v).forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });
       ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach((n) => window.removeEventListener(n, { pointerdown: onDown, pointermove: onMove, pointerup: onUp, pointercancel: onCancel }[n]));
       window.removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onVis);
-      document.documentElement.classList.remove('st-hot'); root.innerHTML = ''; root.classList.remove('st', 'has-char', 'has-photo');
+      document.documentElement.classList.remove('st-hot'); root.innerHTML = ''; root.classList.remove('st', 'has-char', 'has-photo', 'st-pfm', 'st-perf-on', 'st-perf-fail');
     },
   };
 }

@@ -1,0 +1,5 @@
+/* Bundled Latin font files (same fonts as design/fonts.css). */
+@font-face { font-family: "Lexend Zetta"; font-weight: 200; font-display: swap; src: url("./fonts/lexend-zetta-latin-200-normal.woff2") format("woff2"); }
+@font-face { font-family: "Lexend Zetta"; font-weight: 300; font-display: swap; src: url("./fonts/lexend-zetta-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 100 900; font-display: swap; src: url("./fonts/inter-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("./fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }

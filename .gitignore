@@ -12,5 +12,6 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
-public/art/character.png
-public/art/backdrop.jpg
+*.zip
+design/
+public/art/

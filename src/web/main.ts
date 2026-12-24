@@ -1,10 +1,7 @@
-﻿import '@fontsource/lexend-zetta/latin-200.css';
-import '@fontsource/lexend-zetta/latin-300.css';
-import './inter-latin.css';
-import '@fontsource/jetbrains-mono/latin-400.css';
+﻿import './fonts.css';
 import './styles/stage.css';
 import './style.css';
-import { mountStage, type StageWeather, type Stage } from './stage/stage.js';
+import { mountStage, type Stage } from './stage/stage.js';
 import { registerSW } from 'virtual:pwa-register';
 import { encode, decode } from '../core/codec';
 import { decodeText, EqFormatError } from '../core/format';
@@ -13,7 +10,7 @@ import { drawRawImage, loadImage } from './image-io';
 import { equationFilename, getPlatform } from './platform';
 import type { WorkerRequest, WorkerResponse } from './worker';
 import WorkerCtor from './worker?worker&inline';
-import { applyTime, readTime, saveTime, readWeather, saveWeather, type TimeName, type WeatherName } from './theme';
+import { applyTime, readTime, saveTime, readWeather, saveWeather, readLife, saveLife, type TimeName, type WeatherName } from './theme';
 
 // Do not register the SW in Electron/Capacitor (file:, capacitor:, etc.).
 if (location.protocol === 'https:' || location.hostname === 'localhost') {
@@ -115,90 +112,74 @@ const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing #app');
 
 app.innerHTML = `
-  <div class="stage">
-    <div id="stage" class="st" aria-hidden="true"></div>
-    <div class="scene">
-      <h1 class="tagline hero-tagline"><span>A PHOTO,</span><span>WRITTEN IN</span><span>COSINES</span><span>AND LIGHT.</span></h1>
+  <div id="stage" class="st" aria-hidden="true"></div>
 
-      <div class="center">
-        <div class="photo-card" id="photo-card">
-          <div class="frame-brackets" aria-hidden="true"><span class="br tl"></span><span class="br tr"></span><span class="br bl"></span><span class="br brc"></span></div>
-          <div class="photo-frame" id="photo-frame">
-            <div class="empty-state" id="empty-state">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="1.2"/><circle cx="8.5" cy="9.5" r="1.2" fill="currentColor"/><path d="M3 16l5-5 4 4 3-3 6 6" stroke="currentColor" stroke-width="1.2"/></svg>
-              <p class="empty-title">Drop a photo here or choose one</p>
-              <label class="pill-btn choose-pill" for="photo-input" id="choose-photo-label">Choose photo</label>
-            </div>
-            <canvas id="preview-canvas" width="1" height="1" aria-label="Resized picture preview"></canvas>
-          </div>
-          <div class="photo-caption mono" id="photo-caption">NO PHOTO</div>
-          <canvas id="result-canvas" width="1" height="1" class="hidden" aria-label="Photo made from equation"></canvas>
-        </div>
+  <main class="hero" id="studio">
+    <h1 class="tagline">A photo, written in cosines and light.</h1>
+    <label class="plate" id="photo-card" for="photo-input">
+      <span class="brk" aria-hidden="true"></span>
+      <span class="drop" id="empty-state">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="9" width="36" height="30" rx="4"/><circle cx="17" cy="20" r="3.5"/><path d="M6 33l10-9 8 7 6-5 12 10"/></svg>
+        <p>Drop a photo here or choose one</p>
+        <span class="pill" id="choose-photo-label">Choose photo</span>
+      </span>
+      <span class="plate-media" id="photo-frame">
+        <canvas id="preview-canvas" width="1" height="1" aria-label="Resized picture preview"></canvas>
+        <canvas id="result-canvas" width="1" height="1" class="hidden" aria-label="Photo made from equation"></canvas>
+      </span>
+      <span class="cap" id="photo-caption">No photo</span>
+      <input id="photo-input" type="file" accept="image/*" hidden>
+    </label>
 
-        <section class="equation-panel spectrum-card" aria-labelledby="equation-panel-title">
-          <div class="panel-head">
-            <div>
-              <p class="eyebrow panel-eyebrow"><span class="dot-accent" aria-hidden="true">●</span> SPECTRUM SCAN</p>
-              <h2 class="panel-title" id="equation-panel-title">Equation</h2>
-            </div>
-            <div class="panel-meta mono"><span id="stat-chars">0</span> CHARS</div>
-          </div>
-
-          <label class="sr-only" for="equation-text">Equation text</label>
-          <textarea id="equation-text" class="equation-preview" spellcheck="false" placeholder="Paste an EQ1 equation here"></textarea>
-          <p id="text-note" class="panel-note hidden"></p>
-          <p id="checksum-warning" class="warning hidden">The equation text was changed or cut off.</p>
-          <p id="status-a" class="status-line" aria-live="polite"></p>
-          <p id="status-b" class="status-line" aria-live="polite"></p>
-
-          <div class="stats-grid" aria-label="Details">
-            <div class="stat"><span class="mono">SIZE</span><b id="stat-size">-</b></div>
-            <div class="stat"><span class="mono">EXACT</span><b id="stat-exact">-</b></div>
-            <div class="stat"><span class="mono">PSNR</span><b id="stat-psnr">-</b></div>
-            <div class="stat"><span class="mono">PIXELS</span><b id="stat-pixels">-</b></div>
-          </div>
-
-          <div class="popover-actions panel-actions">
-            <button id="use-equation" class="mini-btn pill-btn" type="button">Use this equation</button>
-            <button id="clear-equation" class="mini-btn pill-btn" type="button">Clear</button>
-            <button id="download-photo" class="mini-btn pill-btn" type="button">Download photo</button>
-            <button id="copy-equation" class="mini-btn pill-btn" type="button">Copy</button>
-          </div>
-        </section>
+    <section class="sheet" aria-labelledby="equation-panel-title">
+      <span class="brk" aria-hidden="true"></span>
+      <div class="eyebrow"><i></i>Spectrum scan</div>
+      <header>
+        <h2 id="equation-panel-title">Equation</h2>
+        <span class="count"><span id="stat-chars">0</span> chars</span>
+      </header>
+      <label class="sr-only" for="equation-text">Equation text</label>
+      <textarea id="equation-text" spellcheck="false" placeholder="Paste an EQ1 equation here"></textarea>
+      <p id="text-note" class="panel-note hidden"></p>
+      <p id="checksum-warning" class="warning hidden">The equation text was changed or cut off.</p>
+      <p id="status-a" class="status-line" aria-live="polite"></p>
+      <p id="status-b" class="status-line" aria-live="polite"></p>
+      <dl class="stats" aria-label="Details">
+        <div><dt>Size</dt><dd id="stat-size">–</dd></div>
+        <div><dt>Exact</dt><dd id="stat-exact">–</dd></div>
+        <div><dt>PSNR</dt><dd id="stat-psnr">–</dd></div>
+        <div><dt>Pixels</dt><dd id="stat-pixels">–</dd></div>
+      </dl>
+      <canvas class="heat" id="heat" width="256" height="44" aria-hidden="true"></canvas>
+      <div class="acts">
+        <button id="use-equation" class="pill" type="button">Use this equation</button>
+        <button id="clear-equation" class="pill" type="button">Clear</button>
+        <button id="download-photo" class="pill" type="button">Download photo</button>
       </div>
-    </div>
-  </div>
-  </div>
+    </section>
+  </main>
 
   <!-- fixed chrome (viewport corners) -->
-  <nav class="chrome top-left pill" aria-label="Primary">
-    <span class="brand-mark" aria-label="EqImage">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-        <path d="M2 12c2.5 0 2.5-6 5-6s2.5 12 5 12 2.5-6 5-6 2.5 3 5 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-      </svg>
-    </span>
-    <a class="nav-tab active" href="#studio" data-tab="studio" aria-current="true">Studio</a>
-    <a class="nav-tab" href="#method" data-tab="method">Method</a>
-    <a class="nav-tab" href="#proof" data-tab="proof">Proof</a>
+  <nav class="pill tabs fixed tl" aria-label="Sections">
+    <span class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 13c2.5 0 2.5-8 5-8s2.5 14 5 14 2.5-10 5-10 2.5 4 5 4"/></svg></span>
+    <a href="#studio" data-tab="studio" class="nav-tab" aria-current="page">Studio</a>
+    <a href="#method" data-tab="method" class="nav-tab">Method</a>
+    <a href="#proof" data-tab="proof" class="nav-tab">Proof</a>
   </nav>
 
-  <div class="chrome top-right chrome-group">
-    <div class="pill segmented" role="group" aria-label="Mode">
-      <button type="button" class="seg-btn" data-mode-btn="exact" aria-pressed="true">Exact</button>
-      <button type="button" class="seg-btn" data-mode-btn="lossy" aria-pressed="false">Lossy</button>
+  <div class="tr fixed">
+    <div class="pill seg" role="group" aria-label="Mode">
+      <button type="button" data-mode-btn="exact" aria-pressed="true">Exact</button>
+      <button type="button" data-mode-btn="lossy" aria-pressed="false">Lossy</button>
       <select id="mode-select" class="sr-only-input" aria-label="Mode" tabindex="-1">
         <option value="exact" selected>Exact</option>
         <option value="lossy">Lossy</option>
       </select>
     </div>
     <div class="settings-wrap">
-      <button id="settings-toggle" class="pill pill-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popover">Settings ↗</button>
-      <div class="popover popover-right" id="settings-popover" role="dialog" aria-label="Settings" hidden>
-        <p class="popover-title mono">SETTINGS</p>
-        <div class="field">
-          <label for="photo-input">Photo</label>
-          <input id="photo-input" type="file" accept="image/*">
-        </div>
+      <button id="settings-toggle" class="pill" type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-popover"><span class="settings-label">Settings</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 9l6-6M4 3h5v5"/></svg></button>
+      <div class="pop settings-pop" id="settings-popover" role="dialog" aria-label="Settings" hidden>
+        <h4>Settings</h4>
         <div class="field">
           <label for="size-select">Size (longest side)</label>
           <select id="size-select">
@@ -220,6 +201,7 @@ app.innerHTML = `
         </div>
         <div class="popover-actions">
           <button id="download-equation" class="mini-btn pill-btn" type="button">Download</button>
+          <button id="copy-equation" class="mini-btn pill-btn" type="button">Copy</button>
           <button id="load-equation" class="mini-btn pill-btn" type="button">Open</button>
         </div>
       </div>
@@ -234,45 +216,46 @@ app.innerHTML = `
     <button type="button" data-theme-dot="night" aria-pressed="false"></button>
   </div>
 
-  <div class="chrome bottom-left">
-    <div class="status-wrap">
-      <button id="status-toggle" class="pill status-pill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="status-popover">
-        <span class="status-icon" aria-hidden="true">◷</span>
-        <span id="status-pill-text">Sunrise · Clear</span>
-        <span class="chev" aria-hidden="true">▴</span>
-      </button>
-      <div class="popover popover-up" id="status-popover" role="dialog" aria-label="Time and weather" hidden>
-        <p class="popover-title mono">TIME</p>
-        <div class="chip-row" role="group" aria-label="Time of day">
-          <button type="button" class="chip" data-time-btn="sunrise" aria-pressed="true">Sunrise</button>
-          <button type="button" class="chip" data-time-btn="afternoon" aria-pressed="false">Afternoon</button>
-          <button type="button" class="chip" data-time-btn="night" aria-pressed="false">Night</button>
-        </div>
-        <p class="popover-title mono" style="margin-top:12px">WEATHER</p>
-        <div class="chip-row" role="group" aria-label="Weather">
-          <button type="button" class="chip" data-weather-btn="clear" aria-pressed="true">Clear</button>
-          <button type="button" class="chip" data-weather-btn="rain" aria-pressed="false">Equation rain</button>
-          <button type="button" class="chip" data-weather-btn="maple" aria-pressed="false">Maple leaves</button>
-        </div>
-      </div>
+  <button id="status-toggle" class="pill status fixed bl" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="status-popover">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 9a3.5 3.5 0 0 1 .5 7H7z"/><path d="M9 19l-1 2M13 19l-1 2M17 19l-1 2"/></svg>
+    <span id="status-pill-text">Sunrise · Rain</span>
+    <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 8l4-4 4 4"/></svg>
+  </button>
+  <div class="pop" id="status-popover" role="dialog" aria-label="Time, scene and character" hidden>
+    <h4>Time</h4>
+    <div class="chips" data-group="time" role="group" aria-label="Time of day">
+      <button class="chip" type="button" data-time-btn="sunrise" data-v="sunrise" aria-pressed="true">Sunrise</button>
+      <button class="chip" type="button" data-time-btn="afternoon" data-v="afternoon" aria-pressed="false">Afternoon</button>
+      <button class="chip" type="button" data-time-btn="night" data-v="night" aria-pressed="false">Night</button>
+    </div>
+    <h4>Scene</h4>
+    <div class="chips" data-group="weather" role="group" aria-label="Scene">
+      <button class="chip" type="button" data-weather-btn="rain" data-v="rain" aria-pressed="true">Rain</button>
+      <button class="chip" type="button" data-weather-btn="equation" data-v="equation" aria-pressed="false">Equation rain</button>
+      <button class="chip" type="button" data-weather-btn="leaves" data-v="leaves" aria-pressed="false">Maple leaves</button>
+      <button class="chip" type="button" data-weather-btn="blossom" data-v="blossom" aria-pressed="false">Cherry blossom</button>
+      <button class="chip" type="button" data-weather-btn="fireworks" data-v="fireworks" aria-pressed="false">Fireworks</button>
+      <button class="chip" type="button" data-weather-btn="spotlight" data-v="spotlight" aria-pressed="false">Spotlight</button>
+      <button class="chip" type="button" data-weather-btn="clear" data-v="clear" aria-pressed="false">Clear</button>
+    </div>
+    <h4>Character</h4>
+    <div class="chips" data-group="life" role="group" aria-label="Character life">
+      <button class="chip" type="button" data-life-btn="on" data-v="on" aria-pressed="true">Alive</button>
+      <button class="chip" type="button" data-life-btn="off" data-v="off" aria-pressed="false">Still</button>
     </div>
   </div>
 
-  <div class="chrome bottom-right">
-    <button id="make-equation" class="action-pill" type="button">
-      <span class="action-label">Make equation</span>
-      <span class="action-circle" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M7 17 17 7M7 7h10v10" stroke="currentColor" stroke-width="1.6"/></svg></span>
-    </button>
-    <button id="make-photo" class="action-pill hidden" type="button">
-      <span class="action-label">Make photo</span>
-      <span class="action-circle" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M7 7l10 10M17 7v10H7" stroke="currentColor" stroke-width="1.6"/></svg></span>
-    </button>
-    <p id="action-hint" class="action-hint mono" aria-live="polite"></p>
-  </div>
+  <button id="make-equation" class="pill action fixed br" type="button">
+    <span class="action-label">Make equation</span>
+    <span class="orb" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13L13 5M6 5h7v7"/></svg></span>
+    <span class="hint" id="action-hint" aria-live="polite"></span>
+  </button>
+  <button id="make-photo" class="pill action fixed br hidden" type="button">
+    <span class="action-label">Make photo</span>
+    <span class="orb" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13L13 5M6 5h7v7"/></svg></span>
+  </button>
 
   <main class="below">
-    <section id="studio" class="anchor" aria-label="Studio"></section>
-
     <section id="method" class="section method-section" aria-labelledby="method-title">
       <div class="section-inner">
         <h2 id="method-title" class="display stagger">
@@ -281,23 +264,23 @@ app.innerHTML = `
           <span class="line">PIXELS</span>
         </h2>
         <div class="plates-row" aria-label="Process plates">
-          <figure class="plate">
+          <figure class="method-plate">
             <div class="plate-frame"><canvas id="plate-photo" width="160" height="160"></canvas></div>
             <figcaption class="mono">PLATE 01 / PHOTO</figcaption>
           </figure>
           <div class="plate-connector" aria-hidden="true"></div>
-          <figure class="plate">
+          <figure class="method-plate">
             <div class="plate-frame"><canvas id="plate-coeff" width="160" height="160"></canvas></div>
             <figcaption class="mono">PLATE 02 / COEFFICIENTS</figcaption>
           </figure>
           <div class="plate-connector" aria-hidden="true"></div>
-          <figure class="plate">
+          <figure class="method-plate">
             <div class="plate-frame plate-text"><pre id="plate-eq">EQ1
 dct ...</pre></div>
             <figcaption class="mono">PLATE 03 / EQUATION</figcaption>
           </figure>
           <div class="plate-connector" aria-hidden="true"></div>
-          <figure class="plate">
+          <figure class="method-plate">
             <div class="plate-frame"><canvas id="plate-rebuilt" width="160" height="160"></canvas></div>
             <figcaption class="mono">PLATE 04 / REBUILT</figcaption>
           </figure>
@@ -387,50 +370,64 @@ const checksumWarning = document.getElementById('checksum-warning') as HTMLParag
 const resultCanvas = document.getElementById('result-canvas') as HTMLCanvasElement;
 
 const stage = document.getElementById('stage') as HTMLDivElement;
-const photoCaption = document.getElementById('photo-caption') as HTMLDivElement;
+const photoCaption = document.getElementById('photo-caption') as HTMLElement;
 const settingsToggle = document.getElementById('settings-toggle') as HTMLButtonElement;
 const settingsPopover = document.getElementById('settings-popover') as HTMLDivElement;
 const statusToggle = document.getElementById('status-toggle') as HTMLButtonElement;
 const statusPopover = document.getElementById('status-popover') as HTMLDivElement;
 const statusPillText = document.getElementById('status-pill-text') as HTMLSpanElement;
-const actionHint = document.getElementById('action-hint') as HTMLParagraphElement;
-const photoFrame = document.getElementById('photo-frame') as HTMLDivElement;
-const emptyState = document.getElementById('empty-state') as HTMLDivElement;
+const actionHint = document.getElementById('action-hint') as HTMLSpanElement;
+const photoCard = document.getElementById('photo-card') as HTMLLabelElement;
+const photoFrame = document.getElementById('photo-frame') as HTMLElement;
+const emptyState = document.getElementById('empty-state') as HTMLElement;
 
 const platePhoto = document.getElementById('plate-photo') as HTMLCanvasElement;
 const plateCoeff = document.getElementById('plate-coeff') as HTMLCanvasElement;
 const plateEq = document.getElementById('plate-eq') as HTMLPreElement;
 const plateRebuilt = document.getElementById('plate-rebuilt') as HTMLCanvasElement;
 
-const A = `${import.meta.env.BASE_URL}art/`;
-const stageWeatherOf = (w: WeatherName): StageWeather => (w === 'maple' ? 'leaves' : w === 'rain' ? 'equation' : w);
+let currentTime: TimeName = readTime();
+let currentWeather: WeatherName = readWeather();
+let currentLife = readLife();
+if (currentWeather === 'fireworks' || currentWeather === 'spotlight') currentTime = 'night';
+
 let stageApi: Stage | null = null;
 try {
   stageApi = mountStage(stage, {
-    characterUrl: A + 'character.png',
-    portraits: { numb: A + 'portraits/neutral.png' },
-    time: readTime(),
-    weather: stageWeatherOf(readWeather()),
+    perform: './art/perform/',
+    time: currentTime,
+    weather: currentWeather,
+    life: currentLife,
+    onTime: (t) => {
+      currentTime = t;
+      saveTime(currentTime);
+      applyTime(document.documentElement, currentTime);
+      syncTimeUi();
+    },
   });
 } catch {
   stageApi = null; // decorative stage must never break the codec UI
 }
+
+function syncStageActive(): void {
+  try { stageApi?.setActive(!document.hidden); } catch { /* character is optional */ }
+}
+document.addEventListener('visibilitychange', syncStageActive);
+syncStageActive();
 
 function stageActivity(a: 'idle' | 'working' | 'done' | 'error'): void {
   try { stageApi?.setActivity(a); } catch { /* character is optional */ }
 }
 
 async function runWithActivity<T>(job: () => Promise<T>, isFailure?: (value: T) => boolean): Promise<T> {
-  const workingTimer = window.setTimeout(() => stageActivity('working'), 700);
+  stageActivity('working');
+  let outcome: 'done' | 'error' = 'error';
   try {
     const value = await job();
-    stageActivity(isFailure?.(value) ? 'error' : 'done');
+    if (!isFailure?.(value)) outcome = 'done';
     return value;
-  } catch (error) {
-    stageActivity('error');
-    throw error;
   } finally {
-    window.clearTimeout(workingTimer);
+    stageActivity(outcome);
   }
 }
 
@@ -507,6 +504,7 @@ function clearEquation(): void {
   setStatus(statusB, '');
   hasEquation = false;
   statChars.textContent = '0';
+  clearBackdrop();
   syncActionButton();
 }
 
@@ -569,6 +567,7 @@ makeEquationBtn.addEventListener('click', async () => {
     const loaded = await loadImage(file, maxSide, color);
     drawRawImage(previewCanvas, loaded.raw);
     emptyState.classList.add('hidden');
+    photoCard.classList.add('has-image');
     photoFrame.classList.add('has-image');
         photoCaption.textContent = `PLATE 01 · ${loaded.raw.w} × ${loaded.raw.h} · ${color === 'grey' ? 'GREY' : 'RGB'}`;
     drawThumb(platePhoto, loaded.raw);
@@ -701,6 +700,7 @@ makePhotoBtn.addEventListener('click', async () => {
     drawRawImage(resultCanvas, result.image);
     drawRawImage(previewCanvas, result.image); // show result in the main card
     emptyState.classList.add('hidden');
+    photoCard.classList.add('has-image');
     photoFrame.classList.add('has-image');
     photoCaption.textContent = `PLATE 01 · ${result.image.w} × ${result.image.h} · ${result.image.channels === 1 ? 'GREY' : 'RGB'}`;
     drawThumb(plateRebuilt, result.image);
@@ -721,10 +721,17 @@ makePhotoBtn.addEventListener('click', async () => {
 
 // --- backdrop ---
 let backdropUrl: string | null = null;
+function setStagePhoto(url: string | null): void {
+  try { stageApi?.setPhoto(url); } catch { /* character is optional */ }
+}
 function setBackdropFromFile(file: File): void {
   if (backdropUrl) URL.revokeObjectURL(backdropUrl);
   backdropUrl = URL.createObjectURL(file);
-  try { stageApi?.setPhoto(backdropUrl); } catch { /* character is optional */ }
+  setStagePhoto(backdropUrl);
+}
+function clearBackdrop(): void {
+  if (backdropUrl) { URL.revokeObjectURL(backdropUrl); backdropUrl = null; }
+  setStagePhoto(null);
 }
 
 
@@ -777,44 +784,70 @@ function drawCoeffPlaceholder(canvas: HTMLCanvasElement): void {
   }
   ctx.putImageData(img, 0, 0);
 }
-// --- time/weather (replaces old theme dots + rain toggle) ---
+// --- time / scene / character (saved in localStorage: eq.time, eq.weather, eq.life) ---
 const timeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-time-btn]'));
 const weatherButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-weather-btn]'));
-let currentTime: TimeName = readTime();
-let currentWeather: WeatherName = readWeather();
+const lifeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-life-btn]'));
 
-function labelTime(t: TimeName): string { return t === 'afternoon' ? 'Afternoon' : t === 'night' ? 'Night' : 'Sunrise'; }
-function labelWeather(w: WeatherName): string { return w === 'rain' ? 'Rain' : w === 'maple' ? 'Maple' : 'Clear'; }
+const TIME_LABELS: Record<TimeName, string> = { sunrise: 'Sunrise', afternoon: 'Afternoon', night: 'Night' };
+const WEATHER_LABELS: Record<WeatherName, string> = {
+  rain: 'Rain', equation: 'Equation rain', leaves: 'Maple leaves', blossom: 'Cherry blossom',
+  fireworks: 'Fireworks', spotlight: 'Spotlight', clear: 'Clear',
+};
+
 function syncStatusPill(): void {
-  statusPillText.textContent = `${labelTime(currentTime)} · ${labelWeather(currentWeather)}`;
+  statusPillText.textContent = `${TIME_LABELS[currentTime]} · ${WEATHER_LABELS[currentWeather]}`;
 }
-
+function syncTimeUi(): void {
+  applyTime(document.documentElement, currentTime);
+  for (const b of timeButtons) b.setAttribute('aria-pressed', String(b.dataset.timeBtn === currentTime));
+  for (const d of themeDots) d.setAttribute('aria-pressed', String(d.dataset.themeDot === currentTime));
+  syncStatusPill();
+}
+function syncWeatherUi(): void {
+  for (const b of weatherButtons) b.setAttribute('aria-pressed', String(b.dataset.weatherBtn === currentWeather));
+  rainToggle.setAttribute('aria-pressed', String(currentWeather === 'rain'));
+  syncStatusPill();
+}
+function syncLifeUi(): void {
+  for (const b of lifeButtons) b.setAttribute('aria-pressed', String((b.dataset.lifeBtn === 'on') === currentLife));
+}
 function setTime(time: TimeName): void {
   currentTime = time;
+  saveTime(time);
   applyTime(document.documentElement, time);
   try { stageApi?.setTime(time); } catch { /* character is optional */ }
-  saveTime(time);
-  for (const b of timeButtons) b.setAttribute('aria-pressed', String(b.dataset.timeBtn === time));
-  for (const d of themeDots) d.setAttribute('aria-pressed', String(d.dataset.themeDot === time));
-  syncStatusPill();
+  syncTimeUi();
 }
 function setWeather(weather: WeatherName): void {
   currentWeather = weather;
   saveWeather(weather);
-  for (const b of weatherButtons) b.setAttribute('aria-pressed', String(b.dataset.weatherBtn === weather));
-  try { stageApi?.setWeather(stageWeatherOf(weather)); } catch { /* character is optional */ }
-  rainToggle.setAttribute('aria-pressed', String(weather === 'rain'));
-  syncStatusPill();
+  syncWeatherUi();
+  try { stageApi?.setWeather(weather); } catch { /* character is optional */ }
+  syncWeatherUi();
 }
-for (const b of timeButtons) b.addEventListener('click', () => { const t = b.dataset.timeBtn as TimeName; if (t==='sunrise'||t==='afternoon'||t==='night') setTime(t); });
-for (const b of weatherButtons) b.addEventListener('click', () => { const w = b.dataset.weatherBtn as WeatherName; if (w==='clear'||w==='rain'||w==='maple') setWeather(w); });
-setTime(readTime());
-setWeather(window.matchMedia('(max-width: 600px)').matches ? 'clear' : readWeather());
-window.matchMedia('(max-width: 600px)').addEventListener('change', () => setWeather(currentWeather));
+function setLife(on: boolean): void {
+  currentLife = on;
+  saveLife(on);
+  try { stageApi?.setLife(on); } catch { /* character is optional */ }
+  syncLifeUi();
+}
+for (const b of timeButtons) b.addEventListener('click', () => {
+  const t = b.dataset.timeBtn as TimeName;
+  if (t === 'sunrise' || t === 'afternoon' || t === 'night') setTime(t);
+});
+for (const b of weatherButtons) b.addEventListener('click', () => {
+  const w = b.dataset.weatherBtn as WeatherName;
+  if (w in WEATHER_LABELS) setWeather(w);
+});
+for (const b of lifeButtons) b.addEventListener('click', () => setLife(b.dataset.lifeBtn === 'on'));
+syncTimeUi();
+syncWeatherUi();
+syncLifeUi();
 
 // --- popovers (settings + status) ---
-function openPopover(pop: HTMLElement, btn: HTMLButtonElement): void { pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
-function closePopover(pop: HTMLElement, btn: HTMLButtonElement): void { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+function openPopover(pop: HTMLElement, btn: HTMLButtonElement): void { pop.hidden = false; pop.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+function closePopover(pop: HTMLElement, btn: HTMLButtonElement): void { pop.hidden = true; pop.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); }
 function togglePopover(pop: HTMLElement, btn: HTMLButtonElement): void { if (pop.hidden) openPopover(pop, btn); else closePopover(pop, btn); }
 
 settingsToggle.addEventListener('click', (e) => { e.stopPropagation(); closePopover(statusPopover, statusToggle); togglePopover(settingsPopover, settingsToggle); });
@@ -847,11 +880,11 @@ modeSelect.addEventListener('change', syncModeButtons);
 syncModeButtons();
 
 // --- drag/drop photo (reuses same handler path as input) ---
-photoFrame.addEventListener('dragover', (e) => { e.preventDefault(); photoFrame.classList.add('drag'); });
-photoFrame.addEventListener('dragleave', () => photoFrame.classList.remove('drag'));
-photoFrame.addEventListener('drop', (e) => {
+photoCard.addEventListener('dragover', (e) => { e.preventDefault(); photoCard.classList.add('drag'); });
+photoCard.addEventListener('dragleave', () => photoCard.classList.remove('drag'));
+photoCard.addEventListener('drop', (e) => {
   e.preventDefault();
-  photoFrame.classList.remove('drag');
+  photoCard.classList.remove('drag');
   const file = e.dataTransfer?.files?.[0];
   if (!file || !file.type.startsWith('image/')) return;
   const dt = new DataTransfer();
@@ -867,7 +900,7 @@ function setActiveTab(id: string): void {
   for (const a of navTabs) {
     const on = a.dataset.tab === id;
     a.classList.toggle('active', on);
-    if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
 }
 if ('IntersectionObserver' in window) {

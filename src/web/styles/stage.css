@@ -134,6 +134,29 @@
   .st-br { width: 62vw; }
   .st-dim { background: radial-gradient(ellipse 80% 70% at 70% 60%, rgba(40, 12, 44, 0) 0%, rgba(12, 6, 22, .8) 65%, rgba(4, 2, 10, .95) 100%); }
 }
+/* perform mode: her own video clips play behind the interface */
+.st-perf { position: absolute; left: calc(74vw - 87dvh); bottom: -2%; height: 98%; width: 174dvh; display: none; pointer-events: none;
+  translate: calc(var(--px) * 12px) calc(var(--py) * 6px);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26%, #000 78%, transparent 93%), linear-gradient(to bottom, transparent 0, #000 14%);
+  -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent 0, #000 26%, #000 78%, transparent 93%), linear-gradient(to bottom, transparent 0, #000 14%); mask-composite: intersect; }
+.st-perf-on .st-perf { display: block; }
+.st-perf-in { position: absolute; inset: 0; transform-origin: 50% 100%; will-change: transform; }
+.st-perf video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .24s linear; background: transparent; }
+.st-perf video.on { opacity: 1; }
+.st-pfm:not(.st-perf-fail) .st-body, .st-pfm:not(.st-perf-fail) .st-halo, .st-pfm:not(.st-perf-fail) .st-aura, .st-pfm:not(.st-perf-fail) .st-portrait { display: none; }
+.st-perf-on .st-fx-back { mix-blend-mode: screen; }
+.st-perf-on[data-time="night"] .st-perf-in { filter: brightness(.66) saturate(.92); }
+.st-perf-on[data-scene="spotlight"] .st-perf-in { filter: brightness(.5) contrast(1.06); }
+/* in perform mode the wordmark and the chips make room for her face */
+.st-perf-on .st-word { left: 40%; font-size: clamp(34px, 5.1vw, 112px); }
+.st-perf-on .st-mood, .st-perf-on .st-hint { left: auto; right: 4%; }
+.st-perf-on .st-mood { top: 6%; } .st-perf-on .st-hint { top: 12%; }
+@media (max-width: 720px) {
+  .st-perf-on .st-word { left: 50%; font-size: clamp(30px, 11.2vw, 80px); }
+  .st-perf-on .st-mood, .st-perf-on .st-hint { left: auto; right: 4%; top: 6%; } .st-perf-on .st-hint { top: 12%; }
+  .st-perf { left: 0; width: 100vw; height: 66dvh; bottom: 0; translate: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%); mask-image: linear-gradient(to bottom, transparent 0, #000 22%); }
+}
 @media (prefers-reduced-motion: reduce) {
   .st-blob, .st-halo .ring, .st-photo, .st-pulse .st-halo, .st-br .sway, .st-cone { animation: none !important; }
   .st-word { transform: translate3d(-50%, 0, 0); }
