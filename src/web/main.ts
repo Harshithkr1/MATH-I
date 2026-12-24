@@ -403,7 +403,7 @@ const plateEq = document.getElementById('plate-eq') as HTMLPreElement;
 const plateRebuilt = document.getElementById('plate-rebuilt') as HTMLCanvasElement;
 
 const A = `${import.meta.env.BASE_URL}art/`;
-const stageWeatherOf = (w: WeatherName): StageWeather => (w === 'maple' ? 'leaves' : w);
+const stageWeatherOf = (w: WeatherName): StageWeather => (w === 'maple' ? 'leaves' : w === 'rain' ? 'equation' : w);
 let stageApi: Stage | null = null;
 try {
   stageApi = mountStage(stage, {
@@ -459,7 +459,9 @@ function setStatus(el: HTMLElement, message: string, isError = false): void {
   el.classList.toggle('error', isError);
 }
 
-function setBusy(busy: boolean): void {
+let busy = false;
+function setBusy(value: boolean): void {
+  busy = value;
   for (const btn of [makeEquationBtn, makePhotoBtn, useEquationBtn, clearEquationBtn, copyEquationBtn, downloadEquationBtn, loadEquationBtn, downloadPhotoBtn]) {
     btn.disabled = busy;
   }
@@ -519,7 +521,7 @@ function showMakeEquation(): void {
   makeEquationBtn.classList.remove('hidden');
   makePhotoBtn.classList.add('hidden');
   actionHint.textContent = photoInput.files?.[0] ? '' : 'Choose a photo first';
-  makeEquationBtn.disabled = !photoInput.files?.[0];
+  makeEquationBtn.disabled = busy || !photoInput.files?.[0];
 }
 function showMakePhoto(): void {
   makeEquationBtn.classList.add('hidden');
@@ -572,7 +574,6 @@ makeEquationBtn.addEventListener('click', async () => {
     drawThumb(platePhoto, loaded.raw);
     drawCoeffPlaceholder(plateCoeff);
     actionHint.textContent = '';
-    makeEquationBtn.disabled = false;
     // Use the loaded photo as blurred backdrop (object URL, no re-blur per frame).
     setBackdropFromFile(file);
     statSize.textContent = `${loaded.raw.w} x ${loaded.raw.h}, ${loaded.raw.channels === 1 ? 'grey' : 'colour'}`;
@@ -878,7 +879,6 @@ if ('IntersectionObserver' in window) {
 
 syncModeUi();
 showMakeEquation();
-makeEquationBtn.disabled = !photoInput.files?.[0];
 if (makeEquationBtn.disabled) actionHint.textContent = 'Choose a photo first';
 
 // reveal observer (scroll sections)
