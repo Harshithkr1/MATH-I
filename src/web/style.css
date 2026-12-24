@@ -86,80 +86,14 @@ img { display: block; }
 
 #app { min-height: 100%; }
 
-/* Stage */
+/* Hero layout (background and character live in #stage via styles/stage.css) */
 .stage {
   position: relative;
   min-height: 100dvh;
   overflow: hidden;
   isolation: isolate;
-  background: linear-gradient(160deg, var(--bg-a), var(--bg-b) 45%, var(--bg-c));
   padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
-.stage::before {
-  content: "";
-  position: absolute; inset: -20%;
-  background:
-    radial-gradient(ellipse 60% 50% at 20% 30%, rgba(255, 244, 214, 0.45), transparent 60%),
-    radial-gradient(ellipse 50% 60% at 75% 65%, rgba(255, 170, 120, 0.25), transparent 60%),
-    linear-gradient(160deg, var(--bg-a), var(--bg-b) 45%, var(--bg-c));
-  z-index: 0;
-  transform: scale(1);
-  animation: gradient-drift 18s ease-in-out infinite alternate;
-}
-.stage.has-photo::before { opacity: 0; animation: none; }
-@keyframes gradient-drift { 0% { transform: translate3d(-2%, -1%, 0) scale(1); } 100% { transform: translate3d(2%, 2%, 0) scale(1.06); } }
-
-.backdrop {
-  position: absolute; inset: -40px;
-  background-position: center; background-size: cover;
-  filter: blur(24px) brightness(0.58) saturate(0.9);
-  transform: scale(1.08); opacity: 0; transition: opacity 600ms ease;
-  z-index: 0; will-change: transform;
-}
-.stage.has-photo .backdrop { opacity: 1; }
-.stage.has-photo .backdrop.anim { animation: backdrop-drift 40s ease-in-out infinite alternate; }
-@keyframes backdrop-drift { 0% { transform: scale(1.08) translate3d(0,0,0); } 100% { transform: scale(1.16) translate3d(-1.5%, -1%, 0); } }
-
-/* L1 guides */
-.guides { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: var(--page-ink); }
-:root[data-time="night"] .guides { color: #e9e7e2; }
-.guide-v, .guide-h { position: absolute; background: currentColor; opacity: 0.12; }
-.guide-v { top: 0; bottom: 0; width: 1px; }
-.guide-h { left: 0; right: 0; height: 1px; }
-.gv1 { left: 20%; } .gv2 { left: 80%; }
-.gh1 { top: 18%; } .gh2 { top: 82%; }
-.node { position: absolute; width: 5px; height: 5px; background: currentColor; opacity: 0.25; transform: translate(-50%, -50%); }
-.n1 { left: 20%; top: 18%; } .n2 { left: 80%; top: 18%; } .n3 { left: 20%; top: 82%; } .n4 { left: 80%; top: 82%; }
-.tick { position: absolute; width: 14px; height: 14px; border-color: currentColor; opacity: 0.25; border-style: solid; }
-.t-tl { top: 16px; left: 16px; border-width: 1px 0 0 1px; }
-.t-tr { top: 16px; right: 16px; border-width: 1px 1px 0 0; }
-.t-bl { bottom: 16px; left: 16px; border-width: 0 0 1px 1px; }
-.t-br { bottom: 16px; right: 16px; border-width: 0 1px 1px 0; }
-
-/* L2 wordmark */
-.wordmark[aria-hidden] {
-  position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
-  z-index: 1; color: var(--page-ink); opacity: 0.13; white-space: nowrap;
-  pointer-events: none; user-select: none;
-}
-:root[data-time="night"] .wordmark[aria-hidden] { color: #e9e7e2; opacity: 0.1; }
-
-/* L3 character */
-.character {
-  position: absolute; bottom: 0; left: 58%; height: 88dvh; width: auto;
-  transform: translateX(-50%); z-index: 2; pointer-events: none;
-  filter: var(--character-filter);
-  opacity: 0.92;
-  transition: transform 600ms ease, filter 600ms ease, opacity 600ms ease;
-  will-change: transform;
-  animation: char-float 7s ease-in-out infinite alternate;
-}
-@keyframes char-float { 0% { margin-bottom: 0; } 100% { margin-bottom: 6px; } }
-.stage.has-photo .character { transform: translateX(-50%) scale(0.94); filter: blur(2px) var(--character-filter); opacity: 0.55; }
-.character.hidden { display: none !important; }
-
-/* L4 rain canvas */
-#rain-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
 
 /* L5 UI */
 .scene {

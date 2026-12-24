@@ -2,7 +2,9 @@
 import '@fontsource/lexend-zetta/latin-300.css';
 import './inter-latin.css';
 import '@fontsource/jetbrains-mono/latin-400.css';
+import './styles/stage.css';
 import './style.css';
+import { mountStage, type StageWeather, type Stage } from './stage/stage.js';
 import { registerSW } from 'virtual:pwa-register';
 import { encode, decode } from '../core/codec';
 import { decodeText, EqFormatError } from '../core/format';
@@ -12,8 +14,6 @@ import { equationFilename, getPlatform } from './platform';
 import type { WorkerRequest, WorkerResponse } from './worker';
 import WorkerCtor from './worker?worker&inline';
 import { applyTime, readTime, saveTime, readWeather, saveWeather, type TimeName, type WeatherName } from './theme';
-import { setupParallax } from './parallax';
-import { setupRain } from './rain';
 
 // Do not register the SW in Electron/Capacitor (file:, capacitor:, etc.).
 if (location.protocol === 'https:' || location.hostname === 'localhost') {
@@ -115,18 +115,8 @@ const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('Missing #app');
 
 app.innerHTML = `
-  <div class="stage" id="stage" data-time="sunrise">
-    <div class="backdrop" id="backdrop" aria-hidden="true"></div>
-    <div class="guides" aria-hidden="true">
-      <span class="guide-v gv1"></span><span class="guide-v gv2"></span>
-      <span class="guide-h gh1"></span><span class="guide-h gh2"></span>
-      <span class="node n1"></span><span class="node n2"></span><span class="node n3"></span><span class="node n4"></span>
-      <span class="tick t-tl"></span><span class="tick t-tr"></span><span class="tick t-bl"></span><span class="tick t-br"></span>
-    </div>
-    <div class="wordmark" aria-hidden="true">EQIMAGE</div>
-    <img id="character" class="character hidden" alt="" aria-hidden="true" />
-    <canvas id="rain-canvas" aria-hidden="true"></canvas>
-
+  <div class="stage">
+    <div id="stage" class="st" aria-hidden="true"></div>
     <div class="scene">
       <h1 class="tagline hero-tagline"><span>A PHOTO,</span><span>WRITTEN IN</span><span>COSINES</span><span>AND LIGHT.</span></h1>
 
@@ -177,6 +167,7 @@ app.innerHTML = `
         </section>
       </div>
     </div>
+  </div>
   </div>
 
   <!-- fixed chrome (viewport corners) -->
@@ -396,17 +387,13 @@ const checksumWarning = document.getElementById('checksum-warning') as HTMLParag
 const resultCanvas = document.getElementById('result-canvas') as HTMLCanvasElement;
 
 const stage = document.getElementById('stage') as HTMLDivElement;
-const backdrop = document.getElementById('backdrop') as HTMLDivElement;
-const photoCard = document.getElementById('photo-card') as HTMLDivElement;
 const photoCaption = document.getElementById('photo-caption') as HTMLDivElement;
-const rainCanvas = document.getElementById('rain-canvas') as HTMLCanvasElement;
 const settingsToggle = document.getElementById('settings-toggle') as HTMLButtonElement;
 const settingsPopover = document.getElementById('settings-popover') as HTMLDivElement;
 const statusToggle = document.getElementById('status-toggle') as HTMLButtonElement;
 const statusPopover = document.getElementById('status-popover') as HTMLDivElement;
 const statusPillText = document.getElementById('status-pill-text') as HTMLSpanElement;
 const actionHint = document.getElementById('action-hint') as HTMLParagraphElement;
-const characterImg = document.getElementById('character') as HTMLImageElement;
 const photoFrame = document.getElementById('photo-frame') as HTMLDivElement;
 const emptyState = document.getElementById('empty-state') as HTMLDivElement;
 
@@ -414,6 +401,38 @@ const platePhoto = document.getElementById('plate-photo') as HTMLCanvasElement;
 const plateCoeff = document.getElementById('plate-coeff') as HTMLCanvasElement;
 const plateEq = document.getElementById('plate-eq') as HTMLPreElement;
 const plateRebuilt = document.getElementById('plate-rebuilt') as HTMLCanvasElement;
+
+const A = `${import.meta.env.BASE_URL}art/`;
+const stageWeatherOf = (w: WeatherName): StageWeather => (w === 'maple' ? 'leaves' : w);
+let stageApi: Stage | null = null;
+try {
+  stageApi = mountStage(stage, {
+    characterUrl: A + 'character.png',
+    portraits: { numb: A + 'portraits/neutral.png' },
+    time: readTime(),
+    weather: stageWeatherOf(readWeather()),
+  });
+} catch {
+  stageApi = null; // decorative stage must never break the codec UI
+}
+
+function stageActivity(a: 'idle' | 'working' | 'done' | 'error'): void {
+  try { stageApi?.setActivity(a); } catch { /* character is optional */ }
+}
+
+async function runWithActivity<T>(job: () => Promise<T>, isFailure?: (value: T) => boolean): Promise<T> {
+  const workingTimer = window.setTimeout(() => stageActivity('working'), 700);
+  try {
+    const value = await job();
+    stageActivity(isFailure?.(value) ? 'error' : 'done');
+    return value;
+  } catch (error) {
+    stageActivity('error');
+    throw error;
+  } finally {
+    window.clearTimeout(workingTimer);
+  }
+}
 
 // hidden compat controls kept for old IDs/handlers
 const rainToggle = document.getElementById('rain-toggle') as HTMLButtonElement;
@@ -530,7 +549,7 @@ clearEquationBtn.addEventListener('click', clearEquation);
 
 photoInput.addEventListener('change', () => {
   const file = photoInput.files?.[0];
-  if (file) { setBackdropFromFile(file); actionHint.textContent = ''; }
+  if (file) { setBackdropFromFile(file); showMakeEquation(); }
 });
 makeEquationBtn.addEventListener('click', async () => {
   const file = photoInput.files?.[0];
@@ -560,7 +579,7 @@ makeEquationBtn.addEventListener('click', async () => {
 
     const mode = modeSelect.value as 'exact' | 'lossy';
     const keepFraction = Number(keepSlider.value) / 100;
-    const text = await runEncode(loaded.raw, mode, keepFraction);
+    const text = await runWithActivity(() => runEncode(loaded.raw, mode, keepFraction));
 
     setEquationText(text);
     plateEq.textContent = text.slice(0, 280) + (text.length > 280 ? '\n…' : '');
@@ -636,7 +655,7 @@ downloadEquationBtn.addEventListener('click', async () => {
 loadEquationBtn.addEventListener('click', async () => {
   try {
     const text = await platform.pickTextFile();
-    if (text === null) return; // user cancelled
+    if (text === null) { stageActivity('idle'); return; } // user cancelled
     setEquationText(text);
     checksumWarning.classList.add('hidden');
     setStatus(statusB, 'Equation file loaded. Press "Make photo".');
@@ -677,7 +696,7 @@ makePhotoBtn.addEventListener('click', async () => {
   setStatus(statusB, 'Working...');
   checksumWarning.classList.add('hidden');
   try {
-    const result = await runDecode(text);
+    const result = await runWithActivity(() => runDecode(text), (r) => !r.checksumOk);
     drawRawImage(resultCanvas, result.image);
     drawRawImage(previewCanvas, result.image); // show result in the main card
     emptyState.classList.add('hidden');
@@ -704,10 +723,7 @@ let backdropUrl: string | null = null;
 function setBackdropFromFile(file: File): void {
   if (backdropUrl) URL.revokeObjectURL(backdropUrl);
   backdropUrl = URL.createObjectURL(file);
-  backdrop.style.backgroundImage = `url("${backdropUrl}")`;
-  stage.classList.add('has-photo');
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  backdrop.classList.toggle('anim', !reduce);
+  try { stageApi?.setPhoto(backdropUrl); } catch { /* character is optional */ }
 }
 
 
@@ -763,7 +779,6 @@ function drawCoeffPlaceholder(canvas: HTMLCanvasElement): void {
 // --- time/weather (replaces old theme dots + rain toggle) ---
 const timeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-time-btn]'));
 const weatherButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-weather-btn]'));
-const rain = setupRain(rainCanvas);
 let currentTime: TimeName = readTime();
 let currentWeather: WeatherName = readWeather();
 
@@ -776,7 +791,7 @@ function syncStatusPill(): void {
 function setTime(time: TimeName): void {
   currentTime = time;
   applyTime(document.documentElement, time);
-  stage.dataset.time = time;
+  try { stageApi?.setTime(time); } catch { /* character is optional */ }
   saveTime(time);
   for (const b of timeButtons) b.setAttribute('aria-pressed', String(b.dataset.timeBtn === time));
   for (const d of themeDots) d.setAttribute('aria-pressed', String(d.dataset.themeDot === time));
@@ -786,7 +801,7 @@ function setWeather(weather: WeatherName): void {
   currentWeather = weather;
   saveWeather(weather);
   for (const b of weatherButtons) b.setAttribute('aria-pressed', String(b.dataset.weatherBtn === weather));
-  rain.setMode(weather);
+  try { stageApi?.setWeather(stageWeatherOf(weather)); } catch { /* character is optional */ }
   rainToggle.setAttribute('aria-pressed', String(weather === 'rain'));
   syncStatusPill();
 }
@@ -830,15 +845,6 @@ for (const b of modeButtons) b.addEventListener('click', () => {
 modeSelect.addEventListener('change', syncModeButtons);
 syncModeButtons();
 
-// --- character (optional, no console error if missing) ---
-(function loadCharacter() {
-  const url = `${import.meta.env.BASE_URL}art/character.png`;
-  const img = new Image();
-  img.onload = () => { characterImg.src = url; characterImg.classList.remove('hidden'); stage.classList.add('has-character'); };
-  img.onerror = () => { /* missing is fine */ };
-  img.src = url;
-})();
-
 // --- drag/drop photo (reuses same handler path as input) ---
 photoFrame.addEventListener('dragover', (e) => { e.preventDefault(); photoFrame.classList.add('drag'); });
 photoFrame.addEventListener('dragleave', () => photoFrame.classList.remove('drag'));
@@ -852,10 +858,6 @@ photoFrame.addEventListener('drop', (e) => {
   photoInput.files = dt.files;
   photoInput.dispatchEvent(new Event('change', { bubbles: true }));
 });
-
-// --- parallax (character + card) ---
-setupParallax(stage, photoCard, backdrop, characterImg);
-
 
 // --- nav active state ---
 const navTabs = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-tab]'));
