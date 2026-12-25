@@ -1,5 +1,11 @@
 import type { RawImage } from '../core/codec';
 
+export function isImageFile(file: Pick<File, 'type'> | null | undefined): boolean {
+  if (!file) return false;
+  // Browsers can leave type empty for files dragged from some apps; let decode decide.
+  return file.type === '' || file.type.startsWith('image/');
+}
+
 export interface LoadedImage {
   raw: RawImage;
   // ImageData for preview drawing (same pixels as raw).
@@ -20,7 +26,7 @@ export async function loadImage(
   maxSide: number,
   color: 'color' | 'grey',
 ): Promise<LoadedImage> {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try {
     const { w, h } = clampSize(bitmap.width, bitmap.height, maxSide);
     const canvas = document.createElement('canvas');

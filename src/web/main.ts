@@ -6,7 +6,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { encode, decode } from '../core/codec';
 import { decodeText, EqFormatError } from '../core/format';
 import { exactPixelPercent, psnr } from '../core/metrics';
-import { drawRawImage, loadImage } from './image-io';
+import { drawRawImage, isImageFile, loadImage } from './image-io';
 import { equationFilename, getPlatform } from './platform';
 import type { WorkerRequest, WorkerResponse } from './worker';
 import WorkerCtor from './worker?worker&inline';
@@ -457,6 +457,8 @@ function setStatus(el: HTMLElement, message: string, isError = false): void {
 }
 
 let busy = false;
+let selectedPhotoFile: File | null = null;
+let photoLoadToken = 0;
 function setBusy(value: boolean): void {
   busy = value;
   for (const btn of [makeEquationBtn, makePhotoBtn, useEquationBtn, clearEquationBtn, copyEquationBtn, downloadEquationBtn, loadEquationBtn, downloadPhotoBtn]) {
@@ -518,8 +520,8 @@ function syncActionButton(): void {
 function showMakeEquation(): void {
   makeEquationBtn.classList.remove('hidden');
   makePhotoBtn.classList.add('hidden');
-  actionHint.textContent = photoInput.files?.[0] ? '' : 'Choose a photo first';
-  makeEquationBtn.disabled = busy || !photoInput.files?.[0];
+  actionHint.textContent = selectedPhotoFile ? '' : 'Choose a photo first';
+  makeEquationBtn.disabled = busy || !selectedPhotoFile;
 }
 function showMakePhoto(): void {
   makeEquationBtn.classList.add('hidden');
@@ -547,12 +549,42 @@ equationText.addEventListener('input', () => {
 clearEquationBtn.addEventListener('click', clearEquation);
 
 
+async function handlePhotoFile(file: File | null | undefined): Promise<void> {
+  if (!file) return;
+  const token = ++photoLoadToken;
+  if (!isImageFile(file)) {
+    setStatus(statusA, 'That file is not an image. Choose a JPG, PNG or WebP.', true);
+    return;
+  }
+  setStatus(statusA, 'Opening photo...');
+  try {
+    const maxSide = Number(sizeSelect.value);
+    const color = colorSelect.value as 'color' | 'grey';
+    const loaded = await loadImage(file, maxSide, color);
+    if (token !== photoLoadToken) return; // a newer file was chosen while this one decoded
+    selectedPhotoFile = file;
+    drawRawImage(previewCanvas, loaded.raw);
+    emptyState.classList.add('hidden');
+    photoCard.classList.add('has-image');
+    photoFrame.classList.add('has-image');
+    photoCaption.textContent = `PLATE 01 · ${loaded.raw.w} × ${loaded.raw.h} · ${color === 'grey' ? 'GREY' : 'RGB'}`;
+    drawThumb(platePhoto, loaded.raw);
+    setBackdropFromFile(file);
+    setStatus(statusA, 'Photo ready. Press "Make equation".');
+    showMakeEquation();
+  } catch {
+    if (token !== photoLoadToken) return;
+    setStatus(statusA, 'Could not open that photo. Try a JPG, PNG or WebP.', true);
+  }
+}
+
 photoInput.addEventListener('change', () => {
-  const file = photoInput.files?.[0];
-  if (file) { setBackdropFromFile(file); showMakeEquation(); }
+  const file = photoInput.files?.[0] ?? null;
+  photoInput.value = '';
+  void handlePhotoFile(file);
 });
 makeEquationBtn.addEventListener('click', async () => {
-  const file = photoInput.files?.[0];
+  const file = selectedPhotoFile;
   if (!file) {
     setStatus(statusA, 'Choose a photo first (open Settings).', true);
     openPopover(settingsPopover, settingsToggle);
@@ -886,11 +918,7 @@ photoCard.addEventListener('drop', (e) => {
   e.preventDefault();
   photoCard.classList.remove('drag');
   const file = e.dataTransfer?.files?.[0];
-  if (!file || !file.type.startsWith('image/')) return;
-  const dt = new DataTransfer();
-  dt.items.add(file);
-  photoInput.files = dt.files;
-  photoInput.dispatchEvent(new Event('change', { bubbles: true }));
+  void handlePhotoFile(file);
 });
 
 // --- nav active state ---
