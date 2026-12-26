@@ -402,13 +402,11 @@ const plateCoeff = document.getElementById('plate-coeff') as HTMLCanvasElement;
 const plateEq = document.getElementById('plate-eq') as HTMLPreElement;
 const plateRebuilt = document.getElementById('plate-rebuilt') as HTMLCanvasElement;
 
-const A = `${import.meta.env.BASE_URL}art/`;
 const stageWeatherOf = (w: WeatherName): StageWeather => (w === 'maple' ? 'leaves' : w === 'rain' ? 'equation' : w);
 let stageApi: Stage | null = null;
 try {
   stageApi = mountStage(stage, {
-    characterUrl: A + 'character.png',
-    portraits: { numb: A + 'portraits/neutral.png' },
+    perform: './art/perform/',
     time: readTime(),
     weather: stageWeatherOf(readWeather()),
   });
@@ -421,16 +419,14 @@ function stageActivity(a: 'idle' | 'working' | 'done' | 'error'): void {
 }
 
 async function runWithActivity<T>(job: () => Promise<T>, isFailure?: (value: T) => boolean): Promise<T> {
-  const workingTimer = window.setTimeout(() => stageActivity('working'), 700);
+  stageActivity('working');
+  let outcome: 'done' | 'error' = 'error';
   try {
     const value = await job();
-    stageActivity(isFailure?.(value) ? 'error' : 'done');
+    if (!isFailure?.(value)) outcome = 'done';
     return value;
-  } catch (error) {
-    stageActivity('error');
-    throw error;
   } finally {
-    window.clearTimeout(workingTimer);
+    stageActivity(outcome);
   }
 }
 
