@@ -165,7 +165,7 @@
 /* transparent clips (art/perform/keyed/*.webm): she stands in the scene itself, no frame, no oval */
 .st-keyed .st-perf { top: -2%; bottom: auto; height: 104%; width: 185dvh; left: calc(74vw - 92.5dvh); -webkit-mask-image: none; mask-image: none; }
 .st-keyed .st-perf-lit { display: none; }
-.st-keyed .st-perf video { filter: drop-shadow(0 0 22px rgba(var(--aura-rgb, 255, 190, 140), calc(var(--aura, 0) * .5))); }
+.st-keyed .st-perf video { filter: drop-shadow(0 0 .6px rgba(255, 255, 255, .55)) drop-shadow(0 0 9px rgba(var(--aura-rgb, 255, 190, 140), calc(var(--aura, 0) * .2))); } /* v5: thin clean rim light + a soft, small glow (was a big 22px halo) */
 .st-keyed[data-time="sunrise"] .st-perf-in { filter: sepia(.1) saturate(1.04); }
 .st-keyed[data-time="night"] .st-perf-in { filter: brightness(.7) saturate(1) contrast(1.05); }
 .st-keyed[data-scene="spotlight"] .st-perf-in { filter: brightness(.64) contrast(1.08); }

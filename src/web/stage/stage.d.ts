@@ -7,8 +7,6 @@ export interface StageOptions {
   /** Only with characterUrl: extra cut-outs shown while she feels that mood. */
   expressions?: Partial<Record<StageMood, string>>;
   wordmark?: string; time?: StageTime; weather?: StageWeather;
-  /** Optional 3D character: URL of a .vrm file (made in VRoid Studio). If the file is missing or broken the built-in 2D character stays. Needs npm packages three and @pixiv/three-vrm. */
-  vrmUrl?: string | null;
   /** Idle life: breathing, blinking, hair sway, glances. Default true. */
   life?: boolean;
   /** Her performance from YOUR own video clips (idle, story, smile, surprised, angry, shy, wink, cheer .mp4 in this folder). If idle.mp4 is missing or broken the built-in or own-picture character stays. Touch plays surprised / shy / smile / wink / angry; setActivity('working') plays the whole story; 'done' plays cheer; 'error' plays angry. */

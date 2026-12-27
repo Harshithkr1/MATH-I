@@ -144,12 +144,6 @@ export function mountStage(root, opts = {}) {
     probe.addEventListener('load', () => { charEl.src = o.characterUrl; root.classList.add('has-char'); });
   }
   let vrmC = null, vrmAcc = 0, lastSide = 1;
-  if (o.vrmUrl && svgEl) {
-    fetch(o.vrmUrl, { method: 'HEAD' }).then((r) => { if (!r.ok) throw new Error('no model'); return import('./vrm-character.js'); })
-      .then((m) => m.createVrmCharacter(body, o.vrmUrl))
-      .then((c) => { vrmC = c; root.classList.add('st-vrm'); c.setLight(time, weather); if (mood) c.setMood(mood, lastSide); })
-      .catch(() => { /* keep the built-in character */ });
-  }
   const exprReady = {};
   Object.entries(o.expressions || {}).forEach(([name, url]) => { const im = new Image(); im.onload = () => { exprReady[name] = url; }; im.src = url; });
 
@@ -400,7 +394,7 @@ export function mountStage(root, opts = {}) {
   const PF_MOOD = { smile: 'happy', wink: 'happy', cheer: 'happy', surprised: 'surprised', angry: 'annoyed', shy: 'shy' };
   const PF_WIDE = { surprised: 1, angry: 1, cheer: 1 };   /* clips with effects around her: open the soft mask so the effects are not clipped */
   const PF_STORY = [[0, 'numb'], [1.3, 'happy'], [2, 'surprised'], [3.4, 'annoyed'], [4.6, 'shy'], [6.1, 'happy']];
-  const PF_STORY_K = [[0, 'happy'], [1.2, 'surprised'], [2.3, 'happy'], [3.5, 'shy'], [4.9, 'numb'], [6.2, 'annoyed'], [7.7, 'happy']];   /* same, for the transparent clips */   /* mood label along the 'story' clip */
+  const PF_STORY_K = [[0, 'surprised'], [1.2, 'happy'], [2.3, 'shy'], [3.7, 'happy'], [4.7, 'numb'], [5.4, 'annoyed'], [6.2, 'happy']];   /* same, for the transparent clips */   /* mood label along the 'story' clip */
   const pfEl = root.querySelector('.st-perf'), pfIn = pfEl && pfEl.firstElementChild;
   const pfOpt = typeof o.perform === 'object' && o.perform ? o.perform : {};
   const pfNoAlpha = (() => { const u = navigator.userAgent || ''; return /iPhone|iPad|iPod/i.test(u) || (/Safari/.test(u) && !/Chrome|Chromium|Edg|OPR|Android|Firefox|FxiOS/.test(u)); })();   /* Safari cannot show the transparent video */
