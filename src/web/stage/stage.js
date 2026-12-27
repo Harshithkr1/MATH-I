@@ -341,7 +341,7 @@ export function mountStage(root, opts = {}) {
 
   /* ---------- emotion particles ---------- */
   function emit(type, x, y, n, extra) {
-    if (pfOn()) return;      /* her video already has its own effects */
+    if (pfOn() && !pf.keyed) return;      /* the opaque clips already have their own effects */
     for (let i = 0; i < n; i++) {
       const base = { type, x: x + R(-14, 14), y: y + R(-10, 10), age: 0, rot: R(-.4, .4), vr: R(-1, 1) };
       if (type === 'heart') parts.push(Object.assign(base, { vx: R(-34, 34), vy: R(-150, -70), life: R(1.5, 2.3), s: R(9, 19), c: ['255,105,150', '255,140,175', '255,70,120'][(Math.random() * 3) | 0] }));
@@ -393,27 +393,33 @@ export function mountStage(root, opts = {}) {
   const PF_NAMES = ['idle', 'story', 'smile', 'surprised', 'angry', 'shy', 'wink', 'cheer'];
   const PF_MOOD = { smile: 'happy', wink: 'happy', cheer: 'happy', surprised: 'surprised', angry: 'annoyed', shy: 'shy' };
   const PF_WIDE = { surprised: 1, angry: 1, cheer: 1 };   /* clips with effects around her: open the soft mask so the effects are not clipped */
-  const PF_STORY = [[0, 'numb'], [1.3, 'happy'], [2, 'surprised'], [3.4, 'annoyed'], [4.6, 'shy'], [6.1, 'happy']];   /* mood label along the 'story' clip */
+  const PF_STORY = [[0, 'numb'], [1.3, 'happy'], [2, 'surprised'], [3.4, 'annoyed'], [4.6, 'shy'], [6.1, 'happy']];
+  const PF_STORY_K = [[0, 'happy'], [1.2, 'surprised'], [2.3, 'happy'], [3.5, 'shy'], [4.9, 'numb'], [6.2, 'annoyed'], [7.7, 'happy']];   /* same, for the transparent clips */   /* mood label along the 'story' clip */
   const pfEl = root.querySelector('.st-perf'), pfIn = pfEl && pfEl.firstElementChild;
-  const pf = pfEl ? { v: {}, cur: '', hold: true, on: false, micro: R(3, 5), base: ((typeof o.perform === 'string' ? o.perform : o.perform.base) || '').replace(/\/*$/, '/') } : null;
+  const pfOpt = typeof o.perform === 'object' && o.perform ? o.perform : {};
+  const pfNoAlpha = (() => { const u = navigator.userAgent || ''; return /iPhone|iPad|iPod/i.test(u) || (/Safari/.test(u) && !/Chrome|Chromium|Edg|OPR|Android|Firefox|FxiOS/.test(u)); })();   /* Safari cannot show the transparent video */
+  const pf = pfEl ? { v: {}, cur: '', hold: true, on: false, keyed: false, lean: 0, base: ((typeof o.perform === 'string' ? o.perform : pfOpt.base) || '').replace(/\/*$/, '/') } : null;
   const pfOn = () => !!(pf && pf.on);
   const isStory = (n) => n === 'story' || n === 'story2';
   const isLoop = (n) => isStory(n) || n === 'idle' || n === 'idle2';   /* clips that repeat by cross-fading into a second copy of themselves */
-  if (pf) {
+  function pfBuild(keyed) {
+    pf.keyed = keyed; pf.on = false; pf.cur = ''; pf.v = {}; pfIn.textContent = '';
+    root.classList.toggle('st-keyed', keyed); root.classList.remove('st-perf-on');
     const mk = (key, file) => {
       const v = document.createElement('video');
       v.muted = true; v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true; v.dataset.n = key;
-      v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.src = pf.base + file + '.mp4';
+      v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.src = pf.base + (keyed ? 'keyed/' + file + '.webm' : file + '.mp4');
       v.addEventListener('ended', () => { if (pf.cur === key) pfRest(); });
       pfIn.appendChild(v); pf.v[key] = v; return v;
     };
     PF_NAMES.forEach((n) => mk(n, n)); mk('story2', 'story'); mk('idle2', 'idle');
     const first = pf.v.idle;
-    const good = () => { if (pf.on) return; pf.on = true; root.classList.remove('st-perf-fail'); root.classList.add('st-perf-on', 'has-char'); pfPlay('idle'); };
-    const bad = () => { if (!pf.on) root.classList.add('st-perf-fail'); };
-    first.addEventListener('loadeddata', good); first.addEventListener('error', bad); setTimeout(bad, 6000);
+    const good = () => { if (pf.on || pf.v.idle !== first) return; pf.on = true; root.classList.remove('st-perf-fail'); root.classList.add('st-perf-on', 'has-char'); pfPlay('idle'); };
+    first.addEventListener('loadeddata', good);
+    first.addEventListener('error', () => { if (pf.v.idle !== first) return; if (keyed) pfBuild(false); else if (!pf.on) root.classList.add('st-perf-fail'); });
     if (first.readyState >= 2) good();
   }
+  if (pf) { pfBuild(pfOpt.keyed === true || (pfOpt.keyed !== false && !pfNoAlpha)); setTimeout(() => { if (!pf.on) root.classList.add('st-perf-fail'); }, 7000); }
   function pfPlay(n, hold, life) {
     if (!pfOn()) return;
     if (n === pf.cur && isLoop(n)) n = ({ story: 'story2', story2: 'story', idle: 'idle2', idle2: 'idle' })[n];   /* a second copy lets a replay cross-fade instead of jumping */
@@ -451,10 +457,18 @@ export function mountStage(root, opts = {}) {
   }
   function pfPoint(u, v) { const f = pfRect(); return { x: f.x + f.w * u, y: f.y + f.h * v }; }
   function pfTouch(region, angry) {
-    if (!pfOn() || pf.cur === 'cheer' || pf.cur === 'angry') return;
-    if (!angry && PF_MOOD[pf.cur] && !pf.life) return;      /* let a reaction finish first */
+    if (!pfOn() || pf.cur === 'cheer' || pf.cur === 'angry') return false;
+    if (!angry && PF_MOOD[pf.cur] && !pf.life) return false;      /* let a reaction finish first */
     pfPlay(angry ? 'angry' : region === 'hold' ? 'wink' : region === 'head' ? 'surprised' : region === 'body' ? 'shy' : 'smile');
-    pulse();
+    pulse(); return true;
+  }
+  /* transparent clips: she is a cut-out in the scene, so touches also bounce her and throw the little effects */
+  function pfFx(kind, hp, x, y, side) {
+    if (kind === 'angry') { shakeT = .9; S.sy.v += 1.4; windKick = 1.1; emit('anger', hp.x + 20, hp.y + 20, 2); }
+    else if (kind === 'head') { S.sy.v += 2; S.ty.v -= 90; S.rz.v += -40 * side; windKick = .5; emit('bang', hp.x + 10, hp.y - 40, 1); }
+    else if (kind === 'hair') { S.rz.v += 70 * side; S.tx.v += 50 * side; emit('spark', x, y, 10); }
+    else if (kind === 'hold') { emit('spark', hp.x, hp.y + 20, 6); }
+    else { S.sy.v -= 1.6; S.sx.v += .8; S.rz.v += 40 * side; emit('heart', x, y, 7); }
   }
 
   function headPoint() { if (pfOn()) return pfPoint(.5, .34); const r = body.getBoundingClientRect(); if (vrmC) { const q = vrmC.headUV(); return { x: r.left + r.width * q.u, y: r.top + r.height * q.v }; } return { x: r.left + r.width * HP.u, y: r.top + r.height * HP.v }; }
@@ -488,7 +502,7 @@ export function mountStage(root, opts = {}) {
   function poke(h, x, y) {
     const now = performance.now(); pokes = pokes.filter((t) => now - t < 2200); pokes.push(now);
     const side = h.u < (vrmC ? .5 : HEAD.cx) ? 1 : -1, hp = headPoint(); lastSide = side;
-    if (pfOn()) { pfTouch(h.region, pokes.length >= 4); if (pokes.length >= 4) pokes = []; return; }
+    if (pfOn()) { const ang = pokes.length >= 4; if (ang) pokes = []; if (pfTouch(h.region, ang) && pf.keyed) pfFx(ang ? 'angry' : h.region, hp, x, y, side); return; }
     if (pokes.length >= 4) { shakeT = .9; S.sy.v += 1.4; windKick = 1.1; emit('anger', hp.x + 20, hp.y + 20, 2); pulse(); setMood('annoyed'); return; }
     const region = h.region || regionOf(h.u, h.v);
     if (vrmC) { if (region === 'head') vrmC.kick(-2.4, 0, side * 1.4); else if (region === 'hair') vrmC.kick(0, side * 2.2, side * 2); else vrmC.kick(1.4, side * 1.6, 0); }
@@ -502,7 +516,7 @@ export function mountStage(root, opts = {}) {
     const h = hit(e.clientX, e.clientY); if (!h) return;
     wake(); hideHint();
     down = { x: e.clientX, y: e.clientY, h, drag: false, held: false };
-    down.timer = setTimeout(() => { if (down && !down.drag) { down.held = true; if (pfOn()) pfTouch('hold', false); else { holding = true; setMood('happy', 99); } } }, 600);
+    down.timer = setTimeout(() => { if (down && !down.drag) { down.held = true; if (pfOn()) { if (pfTouch('hold', false) && pf.keyed) pfFx('hold', headPoint(), down.x, down.y, 1); } else { holding = true; setMood('happy', 99); } } }, 600);
   };
   const onMove = (e) => {
     if (fine.matches) { tpx = e.clientX / window.innerWidth - .5; tpy = e.clientY / window.innerHeight - .5; lastMove = performance.now(); }
@@ -534,7 +548,14 @@ export function mountStage(root, opts = {}) {
   }
   function setActivity(a) {
     wake(); activity = a;
-    if (pfOn()) { if (a === 'working') { hideHint(); pfPlay('story'); } else if (a === 'done') pfPlay('cheer'); else if (a === 'error') pfPlay('angry'); else pfPlay('idle'); return; }
+    if (pfOn()) {
+      const hp0 = headPoint();
+      if (a === 'working') { hideHint(); pfPlay('story'); }
+      else if (a === 'done') { pfPlay('cheer'); if (pf.keyed) { S.ty.v -= 120; S.sy.v += 1.8; emit('spark', hp0.x, hp0.y, 16); emit('heart', hp0.x, hp0.y + 30, 6); } pulse(); }
+      else if (a === 'error') { pfPlay('angry'); if (pf.keyed) { shakeT = 1.3; S.sy.v += 1.2; emit('anger', hp0.x + 20, hp0.y + 20, 3); } pulse(); }
+      else pfPlay('idle');
+      return;
+    }
     const hp = headPoint();
     if (a === 'working') { order = shuffle(['numb', 'happy', 'annoyed', 'surprised', 'shy']); nextMoodT = .3; roamT = 0; hideHint(); }
     else if (a === 'done') { roamTarget = 0; setMood('happy', 3.4); S.ty.v -= 160; S.sy.v += 2.4; emit('spark', hp.x, hp.y, 16); emit('heart', hp.x, hp.y + 30, 6); pulse(); }
@@ -576,10 +597,11 @@ export function mountStage(root, opts = {}) {
     for (const k in S) step(S[k], dt);
     body.style.transform = `perspective(900px) translate3d(${S.tx.x.toFixed(2)}px,${S.ty.x.toFixed(2)}px,0) rotate(${S.rz.x.toFixed(3)}deg) rotateX(${S.rx.x.toFixed(3)}deg) rotateY(${S.ry.x.toFixed(3)}deg) scale(${S.sx.x.toFixed(4)},${S.sy.x.toFixed(4)})`;
     if (pfOn()) {
+      pf.lean += (((activity === 'working' && pf.keyed) ? 1 : 0) - pf.lean) * Math.min(1, dt * 1.4);
       const hv = L2 => L2 * life; const sw = Math.sin(t * .55) * hv(1), sw2 = Math.sin(t * .83 + 1.3) * hv(1);
-      pfIn.style.transform = `perspective(1300px) translate3d(${(S.tx.x * 1.4 + sw * 3).toFixed(2)}px,${(S.ty.x + sw2 * 1.5).toFixed(2)}px,0) rotate(${(S.rz.x * .35 + sw * .22).toFixed(3)}deg) rotateX(${(S.rx.x * .8).toFixed(3)}deg) rotateY(${(S.ry.x * .75).toFixed(3)}deg) scale(${S.sx.x.toFixed(4)},${(S.sy.x * (1 + Math.sin(t * 1.7) * .0035 * hv(1))).toFixed(4)})`;
+      pfIn.style.transform = `perspective(1300px) translate3d(${(S.tx.x * 1.4 + sw * 3 - pf.lean * window.innerWidth * .04).toFixed(2)}px,${(S.ty.x + sw2 * 1.5).toFixed(2)}px,0) rotate(${(S.rz.x * .35 + sw * .22).toFixed(3)}deg) rotateX(${(S.rx.x * .8).toFixed(3)}deg) rotateY(${(S.ry.x * .75).toFixed(3)}deg) scale(${(S.sx.x * (1 + pf.lean * .035)).toFixed(4)},${(S.sy.x * (1 + pf.lean * .035) * (1 + Math.sin(t * 1.7) * .0035 * hv(1))).toFixed(4)})`;
       { const cv0 = pf.v[pf.cur]; if (cv0 && isLoop(pf.cur) && !pf.hold && cv0.duration && cv0.currentTime > cv0.duration - .3) pfRest(); }   /* start the next round a little early so the seam is a soft cross-fade */
-      if (isStory(pf.cur) && !pf.hold) { const ct = pf.v[pf.cur].currentTime; let m = PF_STORY[0][1]; for (const e of PF_STORY) if (ct >= e[0]) m = e[1]; if (mood !== m) setMood(m, 1.6); else moodT = Math.max(moodT, .6); }
+      if (isStory(pf.cur) && !pf.hold) { const ct = pf.v[pf.cur].currentTime; let m = PF_STORY[0][1]; const TL = pf.keyed ? PF_STORY_K : PF_STORY; m = TL[0][1]; for (const e of TL) if (ct >= e[0]) m = e[1]; if (mood !== m) setMood(m, 1.6); else moodT = Math.max(moodT, .6); }
     }
     /* face: eyes follow the pointer, glance around when left alone, look up at fireworks */
     lookUp = Math.max(0, lookUp - dt * .9);
