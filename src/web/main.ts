@@ -4,6 +4,7 @@ import './inter-latin.css';
 import '@fontsource/jetbrains-mono/latin-400.css';
 import './styles/stage.css';
 import './style.css';
+import './glass.js';
 import { mountStage, type StageWeather, type Stage } from './stage/stage.js';
 import { registerSW } from 'virtual:pwa-register';
 import { encode, decode } from '../core/codec';

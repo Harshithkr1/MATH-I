@@ -360,3 +360,138 @@ img { display: block; }
 .reveal { opacity: 0; transform: translateY(16px); transition: opacity 500ms ease, transform 500ms ease; }
 .reveal.seen { opacity: 1; transform: translateY(0); }
 @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; transition: none; } }
+
+/* =====================================================================
+   CLEAR GLASS  (v5)
+   Real glass is clear, not foggy: a light blur, bright saturated colour
+   passing through, a hard bright rim, a soft inner glow, a diagonal
+   specular streak and a little refraction at the edges.
+   Chromium gets the true refraction (SVG filter, class .refract on <html>);
+   every other browser gets the same look without the edge bending.
+   ===================================================================== */
+:root {
+  --g-tint: rgba(255, 255, 255, .10);
+  --g-blur: 5px; --g-sat: 1.4; --g-bright: 1.05;
+  --g-rim-hi: rgba(255, 255, 255, .95); --g-rim-lo: rgba(255, 255, 255, .14);
+  --g-shadow: 0, 0, 0;
+  --g-soft: rgba(42, 23, 18, .64); --g-error: #9e1c18;
+  --card-bg: rgba(255, 255, 255, .12); --card-line: rgba(255, 255, 255, .0);
+  --pill-bg: rgba(255, 255, 255, .13); --pill-line: rgba(255, 255, 255, .0);
+  --pill-ink: #1d0f0b; --card-ink: #1d0f0b;
+}
+:root[data-time="afternoon"] { --g-tint: rgba(255, 255, 255, .12); --g-soft: rgba(15, 19, 22, .62); --g-error: #a1221e; --card-bg: rgba(255, 255, 255, .16); --pill-bg: rgba(255, 255, 255, .18); --pill-ink: #0b1014; --card-ink: #0b1014; }
+:root[data-time="night"] { --g-tint: rgba(210, 225, 255, .05); --g-sat: 1.35; --g-bright: 1.12; --g-rim-hi: rgba(255, 255, 255, .8); --g-rim-lo: rgba(255, 255, 255, .1); --g-soft: rgba(236, 232, 225, .68); --g-error: #ffb3a8;
+  --card-bg: rgba(200, 215, 255, .06); --pill-bg: rgba(200, 215, 255, .08); --pill-ink: #f0ece6; --card-ink: #f0ece6; }
+
+.pill, .popover, .photo-frame, .equation-panel, .action-pill {
+  background-color: var(--card-bg);
+  -webkit-backdrop-filter: blur(var(--g-blur)) saturate(var(--g-sat)) brightness(var(--g-bright));
+          backdrop-filter: blur(var(--g-blur)) saturate(var(--g-sat)) brightness(var(--g-bright));
+  border: 0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .55),            /* top lip */
+    inset 0 -1px 0 rgba(255, 255, 255, .16),           /* bottom lip */
+    inset 0 0 0 1px rgba(255, 255, 255, .07),
+    inset 0 22px 34px -22px rgba(255, 255, 255, .38),  /* inner glow, top */
+    inset 0 -26px 34px -28px rgba(255, 255, 255, .22), /* inner glow, bottom */
+    0 1px 1px rgba(var(--g-shadow), .06),
+    0 10px 22px -6px rgba(var(--g-shadow), .16),
+    0 30px 60px -18px rgba(var(--g-shadow), .26);
+  isolation: isolate;
+}
+.pill, .action-pill { position: relative; background-color: var(--pill-bg); }
+.pill { color: var(--pill-ink); }
+.pill .brand-mark, .pill .status-icon, .pill .chev { color: inherit; opacity: .82; }
+.popover, .photo-frame, .equation-panel { color: var(--card-ink); --ink: var(--card-ink); --muted: var(--g-soft); }
+.photo-frame { border-radius: 22px; }
+.pill.chrome, .chrome { position: fixed; }
+.pill { box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -1px 0 rgba(255, 255, 255, .18), inset 0 0 0 1px rgba(255, 255, 255, .07),
+    inset 0 10px 16px -10px rgba(255, 255, 255, .45),
+    0 1px 1px rgba(var(--g-shadow), .06), 0 8px 16px -6px rgba(var(--g-shadow), .2), 0 16px 30px -12px rgba(var(--g-shadow), .2); }
+
+/* real edge refraction, Chromium only */
+.refract .pill, .refract .popover, .refract .photo-frame, .refract .equation-panel, .refract .action-pill {
+  -webkit-backdrop-filter: var(--g-filter, blur(var(--g-blur))) saturate(var(--g-sat)) brightness(var(--g-bright));
+          backdrop-filter: var(--g-filter, blur(var(--g-blur))) saturate(var(--g-sat)) brightness(var(--g-bright));
+}
+/* small round things bend too hard with the big map: keep them calmer */
+.refract .chip, .refract .popover-actions .mini-btn, .refract .seg-btn { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* specular streak + caustic, under the content */
+.pill::before, .popover::before, .photo-frame::before, .equation-panel::before, .action-pill::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background:
+    radial-gradient(120% 70% at 14% -12%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 56%),
+    linear-gradient(118deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, .24) 41%, rgba(255, 255, 255, .02) 47%, rgba(255, 255, 255, 0) 52%),
+    radial-gradient(90% 55% at 88% 118%, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 62%),
+    linear-gradient(var(--g-tint), var(--g-tint));
+  mix-blend-mode: normal;
+}
+.pill::before { background:
+    radial-gradient(140% 120% at 12% -30%, rgba(255, 255, 255, .6), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(112deg, rgba(255, 255, 255, 0) 34%, rgba(255, 255, 255, .26) 44%, rgba(255, 255, 255, 0) 52%),
+    linear-gradient(var(--g-tint), var(--g-tint)); }
+
+/* hard bright rim: bright at the light-facing corners, nearly gone on the others */
+.pill::after, .popover::after, .photo-frame::after, .equation-panel::after, .action-pill::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.25px; pointer-events: none; z-index: 2;
+  background: linear-gradient(140deg, var(--g-rim-hi) 0%, rgba(255, 255, 255, .28) 18%, var(--g-rim-lo) 42%, var(--g-rim-lo) 62%, rgba(255, 255, 255, .45) 84%, rgba(255, 255, 255, .85) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+}
+/* the stage drop-shadow of selected states keeps working because the real children sit above the streak */
+
+/* white "selected" segments stay solid glass-white */
+.nav-tab.active, .seg-btn[aria-pressed="true"], .chip[aria-pressed="true"] {
+  background: linear-gradient(180deg, #fff, rgba(255, 255, 255, .86)); color: #111;
+  box-shadow: 0 1px 0 #fff inset, 0 4px 12px rgba(0, 0, 0, .16);
+}
+
+/* inputs: a little glass well pressed into the glass */
+.equation-preview, :root[data-time="afternoon"] .equation-preview, :root[data-time="night"] .equation-preview {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .2));
+  border: 0; box-shadow: inset 0 1.5px 3px rgba(var(--g-shadow), .16), inset 0 0 0 1px rgba(255, 255, 255, .22), 0 1px 0 rgba(255, 255, 255, .5);
+  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  color: var(--card-ink);
+}
+.equation-preview::placeholder { color: var(--g-soft); }
+.equation-preview:focus-visible { outline: 0; box-shadow: inset 0 1.5px 3px rgba(var(--g-shadow), .16), inset 0 0 0 1.5px rgba(255, 255, 255, .7), 0 0 0 3px rgba(229, 56, 59, .35); }
+.status-line { color: var(--g-soft); }
+.status-line.error { color: var(--g-error); }
+
+/* chips and small buttons inside the cards = tiny glass beads */
+.chip, .popover-actions .mini-btn {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .38), rgba(255, 255, 255, .1)); color: var(--pill-ink); border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), inset 0 -1px 0 rgba(255, 255, 255, .15), inset 0 0 0 1px rgba(255, 255, 255, .14), 0 4px 10px -3px rgba(var(--g-shadow), .22);
+}
+.popover-actions .mini-btn { height: 34px; padding: 0 14px; font-size: 12px; }
+:root[data-time="night"] .popover-actions .mini-btn { color: var(--pill-ink); }
+.photo-frame .choose-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .38), rgba(255, 255, 255, .1)); color: var(--card-ink); border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), inset 0 -1px 0 rgba(255, 255, 255, .15), inset 0 0 0 1px rgba(255, 255, 255, .14), 0 4px 10px -3px rgba(var(--g-shadow), .22);
+}
+
+/* the big action button is dark smoked glass, same rim */
+.action-pill { background-color: rgba(18, 14, 13, .62); color: #fff6ec; --g-sat: 1.3; --g-bright: .95; --g-tint: rgba(0, 0, 0, 0);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -1px 0 rgba(255, 255, 255, .08), inset 0 12px 18px -12px rgba(255, 255, 255, .3),
+    0 10px 22px -6px rgba(0, 0, 0, .35), 0 26px 44px -16px rgba(0, 0, 0, .4); }
+.action-pill::before { background: radial-gradient(140% 120% at 10% -40%, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 56%), linear-gradient(112deg, rgba(255, 255, 255, 0) 36%, rgba(255, 255, 255, .12) 45%, rgba(255, 255, 255, 0) 52%); }
+
+@media (max-width: 720px) { :root { --g-blur: 4px; } }
+@media (prefers-reduced-transparency: reduce) { :root { --g-blur: 14px; --card-bg: rgba(255, 246, 236, .72); --pill-bg: rgba(255, 246, 236, .72); } }
+
+/* the settings popover sits on top of other glass: it needs to be readable, so it is frosted, not clear */
+.popover, .refract .popover {
+  --g-blur: 16px; --card-bg: rgba(255, 255, 255, .34);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5) brightness(1.06); backdrop-filter: blur(16px) saturate(1.5) brightness(1.06);
+}
+:root[data-time="night"] .popover, :root[data-time="night"] .refract .popover { --card-bg: rgba(30, 28, 40, .45); }
+
+/* app: the night stage keeps a bright wordmark behind the right-hand card, so tint the glass darker for readable text */
+:root[data-time="night"] { --card-bg: rgba(14, 18, 24, .52); --pill-bg: rgba(14, 18, 24, .42); --g-bright: 1.02; }
+/* app: keep the action button smoked glass on hover instead of the old solid #222 */
+.action-pill:hover:not(:disabled) { background-color: rgba(18, 14, 13, .74); }
+/* app: clip the wide proof heading so narrow phones do not get a sideways scroll */
+.below { overflow-x: clip; }
